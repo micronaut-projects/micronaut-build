@@ -312,10 +312,8 @@ public abstract class MicronautBuildSettingsExtension {
     }
 
     /**
-     * Imports a known Micronaut BOM's catalog without a local library declaration.
-     * A matching local library declaration takes priority; otherwise its version
-     * is selected from the configured platform first, then core.
-     * Like the alias overload, this method also includes the BOM by default.
+     * Imports a known Micronaut catalog and applies its BOM.
+     * Versions come from a matching local declaration, then platform, then core.
      *
      * @param bom the known Micronaut BOM
      */
@@ -327,7 +325,8 @@ public abstract class MicronautBuildSettingsExtension {
      * Imports a known Micronaut BOM's catalog and optionally applies its constraints.
      * Local library declarations matching the BOM's Maven coordinates take priority,
      * including their existing rich-version handling. With {@code includeBOM}, the
-     * selected BOM version is enforced independently of where its version was found.
+     * selected BOM is requested as a normal platform. Resolved dependency versions
+     * remain subject to Gradle's version conflict resolution.
      *
      * @param bom the known Micronaut BOM
      * @param includeBOM whether to apply the BOM to project dependencies
@@ -365,7 +364,7 @@ public abstract class MicronautBuildSettingsExtension {
                 .collect(Collectors.joining());
             mgmt.getVersionCatalogs().create(name, catalog -> catalog.from(gavCoordinates));
             if (includeBOM) {
-                includeImportedBom(gavCoordinates, !isMicronautPlatform(groupId, parts.get(1)));
+                includeImportedBom(gavCoordinates);
             }
         } else {
             throw new IllegalStateException("Invalid version catalog GAV coordinates: " + gavCoordinates + ". Expected format: group:artifact:version");
@@ -378,24 +377,17 @@ public abstract class MicronautBuildSettingsExtension {
     }
 
     /**
-     * Exposes a Micronaut version catalog so that
-     * it can be used in modules using type safe accessors.
-     * Importing the catalog will implicitly add the shared repositories.
-     * The name of the catalog is derived from the artifact id in the GAV
-     * coordinates. For example, if the artifact id is "micronaut-aws-bom",
-     * then the derived catalog name will be "mnAws".
-     * Local declarations take precedence, including explicit and rich versions.
-     * A local library without a version uses the platform/core lookup by Maven
-     * coordinates. When no local alias exists, a known Micronaut BOM name uses
-     * its registered coordinates and the platform/core version lookup instead.
-     * This overload includes the BOM. Pass {@code false} to the two-argument
-     * overload to import only the catalog.
+     * Imports a Micronaut catalog with type-safe accessors and shared repositories,
+     * without applying its BOM. The catalog name is derived from the artifact ID;
+     * for example, {@code micronaut-sql-bom} becomes {@code mnSql}.
+     * Local versions take priority over platform/core version lookup.
      *
+     * @param alias the local library alias or known Micronaut BOM name
      * @deprecated Use {@link #importMicronautCatalog(MicronautBom)}.
      */
     @Deprecated
     public void importMicronautCatalog(String alias) {
-        importMicronautCatalog(alias, true);
+        importMicronautCatalog(alias, false);
     }
 
     /**
@@ -405,8 +397,10 @@ public abstract class MicronautBuildSettingsExtension {
      * extension receive it and a {@code globalBoms} bucket. These provide implementation and
      * annotation-processor constraints.
      * The project's {@code enableBom} setting also controls these BOMs.
-     * Included module BOM versions are enforced on resolvable classpaths regardless
-     * of version source. Published configurations retain normal platform dependencies.
+     * Included module BOMs use normal platform dependencies for both local resolution
+     * and published configurations, without forcing their managed versions.
+     * The Micronaut platform is applied only to resolvable, non-consumable classpaths
+     * and is never added to the published BOM buckets.
      *
      * @param alias the known BOM name or local library alias identifying the catalog
      * @param includeBOM whether to include the imported BOM in dependency management
@@ -453,13 +447,11 @@ public abstract class MicronautBuildSettingsExtension {
     }
 
     private void includeImportedBom(String coordinates) {
-        includeImportedBom(coordinates, false);
-    }
-
-    private void includeImportedBom(String coordinates, boolean enforceVersions) {
         if (!includedBoms.add(coordinates)) {
             return;
         }
+        String[] parts = coordinates.split(":", 3);
+        boolean buildOnly = isMicronautPlatform(parts[0], parts[1]);
         settings.getGradle().beforeProject(project -> {
             project.getPluginManager().withPlugin("java", javaPlugin -> {
                 project.getPluginManager().apply(MicronautBuildExtensionPlugin.class);
@@ -471,28 +463,29 @@ public abstract class MicronautBuildSettingsExtension {
                 }
             });
             project.getPlugins().withType(MicronautBuildExtensionPlugin.class).configureEach(unused -> {
-                if (enforceVersions) {
+                if (buildOnly) {
                     var extension = project.getExtensions().getByType(MicronautBuildExtension.class);
                     project.getConfigurations().configureEach(configuration ->
                         configuration.getDependencies().addAllLater(extension.getEnableBom().map(enabled -> {
                             boolean managed = configuration.getHierarchy().stream().anyMatch(parent ->
                                 parent.getName().equals("globalBoms") || parent.getName().equals("micronautBoms"));
-                            // Keep enforcement on resolvable classpaths. Publishing configurations
-                            // retain the normal platform dependency from the BOM buckets below.
+                            // The platform is a local build baseline, never a published dependency.
                             return enabled && configuration.isCanBeResolved() && !configuration.isCanBeConsumed() && managed
-                                ? Collections.singletonList(project.getDependencies().enforcedPlatform(coordinates))
+                                ? Collections.singletonList(project.getDependencies().platform(coordinates))
                                 : Collections.emptyList();
                         }))
                     );
                 }
-                project.getConfigurations().matching(configuration -> configuration.getName().equals("globalBoms") ||
-                        configuration.getName().equals("micronautBoms"))
-                    .configureEach(configuration -> {
-                        var extension = project.getExtensions().getByType(MicronautBuildExtension.class);
-                        configuration.getDependencies().addAllLater(extension.getEnableBom().map(enabled ->
-                            enabled ? Collections.singletonList(project.getDependencies().platform(coordinates)) : Collections.emptyList()
-                        ));
-                    });
+                if (!buildOnly) {
+                    project.getConfigurations().matching(configuration -> configuration.getName().equals("globalBoms") ||
+                            configuration.getName().equals("micronautBoms"))
+                        .configureEach(configuration -> {
+                            var extension = project.getExtensions().getByType(MicronautBuildExtension.class);
+                            configuration.getDependencies().addAllLater(extension.getEnableBom().map(enabled ->
+                                enabled ? Collections.singletonList(project.getDependencies().platform(coordinates)) : Collections.emptyList()
+                            ));
+                        });
+                }
             });
         });
     }

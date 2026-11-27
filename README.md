@@ -56,13 +56,15 @@ catalog import is required. It can also be selected with the
 `micronautPlatformVersion` Gradle property. No platform version is bundled into
 the plugin, so the consuming project controls platform upgrades.
 
-Named imports apply their BOM by default. Pass `false` for catalog-only access.
-Both string overloads are deprecated: replace
-`importMicronautCatalog("micronaut-sql")` with
-`importMicronautCatalog(MicronautBom.SQL)`, preserving an explicit `false` when
-needed. **Existing one-argument imports now apply their BOM and can change resolved
-dependency versions.** BOMs supply version constraints; they do not add missing
-library dependencies.
+Enum imports apply their BOM by default; pass `false` for catalog-only access.
+The deprecated one-argument string overload remains catalog-only. To migrate
+`importMicronautCatalog("micronaut-sql")` without changing that behavior, use
+`importMicronautCatalog(MicronautBom.SQL, false)`. Removing `false` explicitly opts
+into applying the module BOM and can change resolved versions. The two-argument
+string overload continues to honor its boolean argument. Configured platform
+application is independent of these overload defaults.
+
+BOMs supply version constraints; they do not add missing library dependencies.
 
 ### Version selection
 
@@ -101,22 +103,24 @@ Third-party BOMs generally do not publish compatible version catalogs.
 
 ### Dependency management
 
-Included BOMs feed implementation, test, and annotation-processor classpaths
+The configured platform supplies versions only to local compile, runtime, test,
+and annotation-processor classpaths. It is not added to published variants or
+POM imports, so consumers do not inherit the platform used to build a module.
+
+Included module BOMs feed implementation, test, and annotation-processor classpaths
 through `globalBoms` or the application's `micronautBoms` bucket. Plain Java
 projects receive the required wiring automatically. Each project's
 `micronautBuild.enableBom = false` disables this management; manually declared
 BOM dependencies remain under the project's control.
 
-An included module BOM's managed versions take precedence over the platform
-baseline, including explicit downgrades. Enforcement is identical for local and
-inferred versions, so removing a matching pin does not change that policy.
-Enforcement applies only to resolvable, non-consumable classpaths inheriting the
-BOM buckets. Published metadata retains normal platform dependencies, and the
-automatically included platform itself is not enforced. Overlapping module BOMs
-must be compatible, including their imported BOM constraints.
+All BOMs use normal `platform()` dependencies, without automatic enforcement.
+A local override selects the catalog and requested BOM version; it does not
+force dependency versions or guarantee a downgrade over competing requests.
+Gradle's normal conflict resolution applies to both local and published module
+BOM dependencies. Overlapping BOMs must be compatible, including their imported
+BOM constraints.
 
-The platform can reference the current project's published BOM. Verify dependency
-graphs, compilation, and publications when adopting this management.
+Verify dependency graphs, compilation, and publications when adopting this management.
 
 ## Available plugins
 
@@ -125,7 +129,7 @@ graphs, compilation, and publications when adopting this management.
 * `io.micronaut.build.internal.common`
     * Configures the version to the `projectVersion` property (usually defined in `gradle.properties`).
     * Configures Java / Groovy compilation options.
-    * Configures dependencies, enforcing the Micronaut BOM defined in `micronautVersion` property, as well as the version
+    * Configures dependency versions using the Micronaut BOM defined in `micronautVersion` property, as well as the version
       defined in `groovyVersion`.
     * Configures the IDEA plugin.
     * Configures Checkstyle.

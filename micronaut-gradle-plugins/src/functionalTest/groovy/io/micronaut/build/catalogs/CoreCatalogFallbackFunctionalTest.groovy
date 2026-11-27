@@ -166,7 +166,7 @@ class CoreCatalogFallbackFunctionalTest extends AbstractFunctionalTest {
         outputContains 'Catalog marker: 1.0'
     }
 
-    void 'BOM precedence #localVersion with #notation include #includeBom enabled #enabled local pin #localPin removal #removal'() {
+    void 'BOM requests use normal resolution with catalog #localVersion dependency #requestedVersion and #notation include #includeBom enabled #enabled local pin #localPin removal #removal'() {
         given:
         setupProject("""
             [versions]
@@ -181,8 +181,8 @@ class CoreCatalogFallbackFunctionalTest extends AbstractFunctionalTest {
         def platformMetadata = file('repo/io/micronaut/platform/micronaut-platform/3.0/micronaut-platform-3.0.module')
         def metadata = new JsonSlurper().parse(platformMetadata)
         metadata.variants.findAll { it.attributes['org.gradle.usage'] != 'version-catalog' }.each {
-            // Both the platform's imported BOM and a platform-owned constraint
-            // disagree with a local downgrade. The local override must win both.
+            // Catalog selection must not force a downgrade over the platform's
+            // imported BOM or an explicit dependency request.
             it.dependencies = [[group: 'io.micronaut.reactor', module: 'micronaut-reactor-bom', version: [requires: '4.0'],
                                 attributes: ['org.gradle.category': 'platform']]]
         }
@@ -191,13 +191,16 @@ class CoreCatalogFallbackFunctionalTest extends AbstractFunctionalTest {
         settingsFile.text = settingsFile.text.replace("importMicronautCatalog('example', false)",
             "importMicronautCatalog($argument${includeBom == null ? '' : ', ' + includeBom})")
         settingsFile << "\ninclude 'consumer'\n"
-        file('gradle.properties').text = 'projectVersion=1.0.0-SNAPSHOT\ntitle=Local BOM override fixture\n'
-        String expected = enabled && includeBom != false ? (localPin ? localVersion : '4.0') : '5.0'
-        file("repo/example/managed/$expected/managed-${expected}.pom").text = """
-            <project><modelVersion>4.0.0</modelVersion><groupId>example</groupId>
-            <artifactId>managed</artifactId><version>$expected</version></project>
-        """
-        new java.util.jar.JarOutputStream(new FileOutputStream(file("repo/example/managed/$expected/managed-${expected}.jar"))).close()
+        file('gradle.properties').text = 'projectVersion=1.0.0-SNAPSHOT\ntitle=Normal BOM resolution fixture\n'
+        String dependencyNotation = 'example:managed' + (requestedVersion ? ":$requestedVersion" : '')
+        String expectedCatalog = localPin ? localVersion : '4.0'
+        ['1.0', '4.0', '5.0', '6.0'].each { version ->
+            file("repo/example/managed/$version/managed-${version}.pom").text = """
+                <project><modelVersion>4.0.0</modelVersion><groupId>example</groupId>
+                <artifactId>managed</artifactId><version>$version</version></project>
+            """
+            new java.util.jar.JarOutputStream(new FileOutputStream(file("repo/example/managed/$version/managed-${version}.jar"))).close()
+        }
         file('consumer/build.gradle').text = """
             plugins {
                 id '${application ? 'io.micronaut.build.internal.java-base' : 'io.micronaut.build.internal.common'}'
@@ -215,24 +218,31 @@ class CoreCatalogFallbackFunctionalTest extends AbstractFunctionalTest {
             }''' : ''}
             micronautBuild { enableBom = $enabled; enableProcessing = false }
             dependencies {
-                implementation 'example:managed:5.0'
-                annotationProcessor 'example:managed:5.0'
-                testImplementation 'example:managed:5.0'
-                testAnnotationProcessor 'example:managed:5.0'
+                implementation '$dependencyNotation'
+                annotationProcessor '$dependencyNotation'
+                testImplementation '$dependencyNotation'
+                testAnnotationProcessor '$dependencyNotation'
             }
-            publishing { publications { sample(MavenPublication) { from components.java } } }
+            publishing { publications { sample(MavenPublication) {
+                from components.java
+                versionMapping { allVariants { fromResolutionResult() } }
+            } } }
+            def catalogVersion = mnReactor.marker.map { it.versionConstraint.requiredVersion }
             def probes = ['compileClasspath', 'runtimeClasspath', 'testCompileClasspath',
                           'testRuntimeClasspath', 'annotationProcessor', 'testAnnotationProcessor']
                 .collectEntries { name -> [name, configurations[name].incoming.resolutionResult.rootComponent] }
-            tasks.register('verifyLocalOverride') {
+            tasks.register('verifyBomResolution') {
+                inputs.property('catalogVersion', catalogVersion)
                 outputs.file(layout.buildDirectory.file('bom-graph.json'))
                 outputs.upToDateWhen { false }
                 doLast {
+                    assert inputs.properties.catalogVersion == '$expectedCatalog'
                     def snapshot = [:]
                     probes.each { name, root ->
                         def dependency = root.get().dependencies.find { it.requested.displayName.startsWith('example:managed') }
                         assert dependency instanceof org.gradle.api.artifacts.result.ResolvedDependencyResult: name
                         assert dependency.selected.moduleVersion.version == '$expected': name
+                        assert !dependency.selected.selectionReason.forced: name
                         def queue = [root.get()]
                         def components = [] as Set
                         while (!queue.empty) {
@@ -246,26 +256,40 @@ class CoreCatalogFallbackFunctionalTest extends AbstractFunctionalTest {
                         snapshot[name] = components.sort()
                     }
                     outputs.files.singleFile.text = groovy.json.JsonOutput.toJson(snapshot)
-                    println 'Local BOM override verified'
+                    println 'Normal BOM resolution verified'
                 }
             }
         """
 
         when:
-        run(*([':consumer:verifyLocalOverride'] + (enabled ? [':consumer:generateMetadataFileForSamplePublication'] : []) +
+        run(*([':consumer:verifyBomResolution'] + (enabled ? [':consumer:generateMetadataFileForSamplePublication',
+            ':consumer:generatePomFileForSamplePublication'] : []) +
             ['--offline', '--configuration-cache']))
 
         then:
-        outputContains 'Local BOM override verified'
+        outputContains 'Normal BOM resolution verified'
         if (enabled) {
             def published = new JsonSlurper().parse(file('consumer/build/publications/sample/module.json'))
             assert published.variants.every { variant ->
-                (variant.dependencies ?: []).every { it.attributes?.get('org.gradle.category') != 'enforced-platform' }
+                ((variant.dependencies ?: []) + (variant.dependencyConstraints ?: [])).every {
+                    it.attributes?.get('org.gradle.category') != 'enforced-platform' &&
+                        (it.group != 'io.micronaut.platform' || it.module != 'micronaut-platform')
+                }
+            }
+            def pom = new groovy.xml.XmlSlurper().parse(file('consumer/build/publications/sample/pom-default.xml'))
+            assert !pom.depthFirst().find {
+                it.name() == 'dependency' && it.groupId.text() == 'io.micronaut.platform' &&
+                    it.artifactId.text() == 'micronaut-platform'
+            }
+            assert pom.dependencies.dependency.find { it.artifactId.text() == 'managed' }.version.text() == expected
+            assert published.variants.find { it.name == 'runtimeElements' }.dependencies.any {
+                it.group == 'example' && it.module == 'managed' && it.version.requires == expected
             }
         }
 
         when:
-        run(*([':consumer:verifyLocalOverride'] + (enabled ? [':consumer:generateMetadataFileForSamplePublication'] : []) +
+        run(*([':consumer:verifyBomResolution'] + (enabled ? [':consumer:generateMetadataFileForSamplePublication',
+            ':consumer:generatePomFileForSamplePublication'] : []) +
             ['--offline', '--configuration-cache']))
 
         then:
@@ -278,30 +302,35 @@ class CoreCatalogFallbackFunctionalTest extends AbstractFunctionalTest {
             catalog.text = removal == 'declaration' ?
                 catalog.text.readLines().findAll { !it.trim().startsWith('micronaut-reactor =') }.join('\n') + '\n' :
                 catalog.text.replace(', version.ref = "reactor"', '')
-            run ':consumer:verifyLocalOverride', '--offline', '--configuration-cache'
+            run ':consumer:verifyBomResolution', '--offline', '--configuration-cache'
         }
 
         then:
         if (removal) {
-            outputContains 'Local BOM override verified'
+            outputContains 'Normal BOM resolution verified'
             assert file('consumer/build/bom-graph.json').text == beforeRemoval
         }
 
         where:
-        localVersion | notation | includeBom | enabled | application | localPin | removal
-        '1.0'        | 'string' | true       | true    | false       | true     | null
-        '5.0'        | 'string' | true       | true    | false       | true     | null
-        '1.0'        | 'enum'   | true       | true    | false       | true     | null
-        '1.0'        | 'string' | false      | true    | false       | true     | null
-        '1.0'        | 'string' | true       | false   | false       | true     | null
-        '1.0'        | 'string' | true       | true    | true        | true     | null
-        '4.0'        | 'string' | true       | true    | false       | false    | null
-        '1.0'        | 'string' | null       | true    | false       | true     | null
-        '1.0'        | 'enum'   | null       | true    | false       | true     | null
-        '4.0'        | 'string' | true       | true    | false       | true     | 'version'
-        '4.0'        | 'string' | true       | true    | false       | true     | 'declaration'
-        '4.0'        | 'enum'   | true       | true    | false       | true     | 'version'
-        '4.0'        | 'enum'   | true       | true    | false       | true     | 'declaration'
+        localVersion | notation | includeBom | enabled | application | localPin | removal       | requestedVersion | expected
+        '1.0'        | 'string' | true       | true    | false       | true     | null          | '5.0'            | '5.0'
+        '5.0'        | 'string' | true       | true    | false       | true     | null          | '5.0'            | '5.0'
+        '6.0'        | 'string' | true       | true    | false       | true     | null          | '5.0'            | '6.0'
+        '1.0'        | 'enum'   | true       | true    | false       | true     | null          | '5.0'            | '5.0'
+        '1.0'        | 'string' | false      | true    | false       | true     | null          | '5.0'            | '5.0'
+        '1.0'        | 'string' | true       | false   | false       | true     | null          | '5.0'            | '5.0'
+        '1.0'        | 'string' | true       | true    | true        | true     | null          | '5.0'            | '5.0'
+        '4.0'        | 'string' | true       | true    | false       | false    | null          | '5.0'            | '5.0'
+        '1.0'        | 'string' | null       | true    | false       | true     | null          | '5.0'            | '5.0'
+        '6.0'        | 'string' | null       | true    | false       | true     | null          | '5.0'            | '5.0'
+        '1.0'        | 'enum'   | null       | true    | false       | true     | null          | '5.0'            | '5.0'
+        '6.0'        | 'enum'   | null       | true    | false       | true     | null          | '5.0'            | '6.0'
+        '4.0'        | 'string' | true       | true    | false       | true     | 'version'     | '5.0'            | '5.0'
+        '4.0'        | 'string' | true       | true    | false       | true     | 'declaration' | '5.0'            | '5.0'
+        '4.0'        | 'enum'   | true       | true    | false       | true     | 'version'     | '5.0'            | '5.0'
+        '4.0'        | 'enum'   | true       | true    | false       | true     | 'declaration' | '5.0'            | '5.0'
+        '1.0'        | 'string' | true       | true    | false       | true     | null          | null             | '4.0'
+        '6.0'        | 'enum'   | true       | true    | false       | true     | null          | null             | '6.0'
     }
 
     void 'known BOM #notation can use a platform property without a local catalog file'() {
@@ -734,16 +763,18 @@ class CoreCatalogFallbackFunctionalTest extends AbstractFunctionalTest {
         errorOutputContains "Version catalog doesn't contain a library with alias: example"
     }
 
-    void 'BOM inclusion is #description for common projects'() {
+    void 'BOM inclusion is #description for #notation imports'() {
         given:
         setupProject("""
             [versions]
             micronaut = "5.0"
             [libraries]
-            example = { module = "$MODULE", version = "1.0" }
-        """)
-        settingsFile.text = settingsFile.text.replace("importMicronautCatalog('example', false)", "importMicronautCatalog('example'$argument)")
-        setupBomConsumer(enableBom, included, '1.0')
+            micronaut-reactor = { module = "$PLATFORM_MODULE", version = "1.0" }
+        """, 'mnReactor')
+        publishCatalog(PLATFORM_MODULE, '1.0', '[libraries]\nmarker = "example:marker:1.0"', true)
+        String bom = notation == 'enum' ? 'io.micronaut.build.MicronautBom.REACTOR' : "'micronaut-reactor'"
+        settingsFile.text = settingsFile.text.replace("importMicronautCatalog('example', false)", "importMicronautCatalog($bom$argument)")
+        setupBomConsumer(enableBom, included, '1.0', PLATFORM_MODULE)
 
         when:
         run 'verifyCatalog', ':consumer:verifyBom', '--offline', '--configuration-cache'
@@ -760,11 +791,15 @@ class CoreCatalogFallbackFunctionalTest extends AbstractFunctionalTest {
         outputContains "BOM included: $included"
 
         where:
-        description                  | argument  | enableBom | included
-        'enabled by default'         | ''        | true      | true
-        'explicitly disabled'        | ', false' | true      | false
-        'explicitly enabled'         | ', true'  | true      | true
-        'disabled by project switch' | ', true'  | false     | false
+        description                  | notation | argument  | enableBom | included
+        'catalog-only by default'    | 'string' | ''        | true      | false
+        'explicitly disabled'        | 'string' | ', false' | true      | false
+        'explicitly enabled'         | 'string' | ', true'  | true      | true
+        'disabled by project switch' | 'string' | ', true'  | false     | false
+        'enabled by default'         | 'enum'   | ''        | true      | true
+        'explicitly disabled'        | 'enum'   | ', false' | true      | false
+        'explicitly enabled'         | 'enum'   | ', true'  | true      | true
+        'disabled by project switch' | 'enum'   | ''        | false     | false
     }
 
     void 'BOM inclusion uses the same inferred version as the imported catalog'() {
@@ -784,6 +819,70 @@ class CoreCatalogFallbackFunctionalTest extends AbstractFunctionalTest {
         then:
         outputContains 'Catalog marker: 2.0'
         outputContains 'BOM included: true'
+    }
+
+    void 'platform is used locally without being published by #kind projects'() {
+        given:
+        setupProject('''
+            [versions]
+            micronaut = "5.0"
+            micronaut-platform = "3.0"
+            [libraries]
+            example = { module = "io.micronaut.example:micronaut-example-bom", version = "1.0" }
+        ''')
+        setupBomConsumer(true, true, '3.0', 'io.micronaut.platform:micronaut-platform', kind == 'application')
+        file('gradle.properties') << 'title=Platform publication fixture\n'
+        new java.util.jar.JarOutputStream(new FileOutputStream(file('repo/example/managed/3.0/managed-3.0.jar'))).close()
+        def consumer = file('consumer/build.gradle')
+        if (kind == 'plain Java') {
+            consumer.text = consumer.text.replace("id 'io.micronaut.build.internal.common'", "id 'java-library'")
+                .replace('inputs.properties.coreEnabled == true', 'inputs.properties.coreEnabled == false')
+        }
+        consumer << '''
+            apply plugin: 'maven-publish'
+            group = 'example'
+            version = '1.0'
+            publishing {
+                publications {
+                    sample(MavenPublication) {
+                        from components.java
+                        versionMapping { allVariants { fromResolutionResult() } }
+                    }
+                }
+            }
+        '''
+        def tasks = [':consumer:verifyBom', ':consumer:generatePomFileForSamplePublication',
+                     ':consumer:generateMetadataFileForSamplePublication', '--offline', '--configuration-cache']
+
+        when:
+        run(*tasks)
+
+        then:
+        outputContains 'BOM included: true'
+        def published = new JsonSlurper().parse(file('consumer/build/publications/sample/module.json'))
+        published.variants.every { variant ->
+            ((variant.dependencies ?: []) + (variant.dependencyConstraints ?: [])).every {
+                it.group != 'io.micronaut.platform' || it.module != 'micronaut-platform'
+            }
+        }
+        published.variants.find { it.name == 'runtimeElements' }.dependencies.any {
+            it.group == 'example' && it.module == 'managed' && it.version.requires == '3.0'
+        }
+        def pom = new groovy.xml.XmlSlurper().parse(file('consumer/build/publications/sample/pom-default.xml'))
+        !pom.depthFirst().find {
+            it.name() == 'dependency' && it.groupId.text() == 'io.micronaut.platform' &&
+                it.artifactId.text() == 'micronaut-platform'
+        }
+        pom.dependencies.dependency.find { it.artifactId.text() == 'managed' }.version.text() == '3.0'
+
+        when:
+        run(*tasks)
+
+        then:
+        outputContains 'Reusing configuration cache.'
+
+        where:
+        kind << ['common', 'plain Java', 'application']
     }
 
     void 'platform own constraints can be applied explicitly'() {
@@ -912,13 +1011,13 @@ class CoreCatalogFallbackFunctionalTest extends AbstractFunctionalTest {
         outputContains 'BOM included: true'
     }
 
-    void 'unconfigured platform cannot be imported catalog-only'() {
+    void 'unconfigured platform rejects catalog-only string import #argument'() {
         given:
         setupProject('''
             [libraries]
             example = { module = "io.micronaut.platform:micronaut-platform", version = "3.0" }
         ''', 'mnPlatform')
-        settingsFile.text = settingsFile.text.replace("importMicronautCatalog('example', false)", "importMicronautCatalog('example', false)")
+        settingsFile.text = settingsFile.text.replace("importMicronautCatalog('example', false)", "importMicronautCatalog('example'$argument)")
 
         when:
         fails 'help', '--offline'
@@ -926,9 +1025,11 @@ class CoreCatalogFallbackFunctionalTest extends AbstractFunctionalTest {
         then:
         errorOutputContains 'The platform must be imported using importMicronautCatalog(alias, true).'
 
+        where:
+        argument << ['', ', false']
     }
 
-    void 'unconfigured platform is included by a one-argument import'() {
+    void 'unconfigured platform requires an explicit BOM request'() {
         given:
         setupProject('''
             [versions]
@@ -936,7 +1037,7 @@ class CoreCatalogFallbackFunctionalTest extends AbstractFunctionalTest {
             [libraries]
             example = { module = "io.micronaut.platform:micronaut-platform", version = "3.0" }
         ''', 'mnPlatform')
-        settingsFile.text = settingsFile.text.replace("importMicronautCatalog('example', false)", "importMicronautCatalog('example')")
+        settingsFile.text = settingsFile.text.replace("importMicronautCatalog('example', false)", "importMicronautCatalog('example', true)")
         setupBomConsumer(true, true, '3.0', 'io.micronaut.platform:micronaut-platform')
 
         when:
@@ -999,7 +1100,7 @@ class CoreCatalogFallbackFunctionalTest extends AbstractFunctionalTest {
             def coreEnabled = configurations.globalBoms.allDependencies.any {
                 it.group == 'io.micronaut' && it.name == 'micronaut-core-bom'
             }
-            def extraCount = configurations.globalBoms.allDependencies.count {
+            def extraCount = configurations.EXTRA_CONFIGURATION.allDependencies.count {
                 it.group == 'io.micronaut.example' && it.name == 'micronaut-example-bom'
             }
             tasks.register('verifyBom') {
@@ -1022,6 +1123,7 @@ class CoreCatalogFallbackFunctionalTest extends AbstractFunctionalTest {
                 }
             }
         '''.replace('ENABLE_BOM', enableBom.toString()).replace('INCLUDED', included.toString()).replace('EXPECTED_VERSION', version)
+            .replace('EXTRA_CONFIGURATION', includedModule == 'io.micronaut.platform:micronaut-platform' ? 'compileClasspath' : 'globalBoms')
         def (bomGroup, bomName) = includedModule.split(':')
         def consumer = file('consumer/build.gradle')
         consumer.text = consumer.text.replace('io.micronaut.example', bomGroup).replace('micronaut-example-bom', bomName)
