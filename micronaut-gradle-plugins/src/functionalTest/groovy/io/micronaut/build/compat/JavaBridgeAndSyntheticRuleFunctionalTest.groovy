@@ -74,6 +74,31 @@ class JavaBridgeAndSyntheticRuleFunctionalTest extends AbstractFunctionalTest {
         !reportText().contains('Error Constructor io.micronaut.subproject1.$DummyFactory')
     }
 
+    def "japiCmp fails when a hand-written class is replaced by a generated class of the same name that lacks its methods"() {
+        given:
+        withSample("test-micronaut-module")
+        // the baseline ships a hand-written $Holder$Definition; the next version lets Micronaut generate it for a bean
+        def handWritten = file('subproject1/src/main/java/io/micronaut/subproject1/$Holder$Definition.java')
+        handWritten.text = dollarClass('$Holder$Definition', false).replace("public Object load()", "public void extra() {\n  }\n\n  public Object load()")
+        publishBaseline { it }
+        handWritten.delete()
+        file('subproject1/src/main/java/io/micronaut/subproject1/Holder.java').text = """package io.micronaut.subproject1;
+
+@jakarta.inject.Singleton
+public class Holder {
+}
+"""
+
+        when:
+        fails ':subproject1:japiCmp'
+
+        then:
+        tasks {
+            failed ':subproject1:japiCmp'
+        }
+        reportText().contains('Error Method io.micronaut.subproject1.$Holder$Definition.extra(): Is not binary compatible')
+    }
+
     private static String factoryClass(boolean withMiddleBean) {
         """package io.micronaut.subproject1;
 
