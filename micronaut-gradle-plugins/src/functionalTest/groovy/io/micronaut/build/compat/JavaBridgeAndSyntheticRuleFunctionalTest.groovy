@@ -51,6 +51,40 @@ class JavaBridgeAndSyntheticRuleFunctionalTest extends AbstractFunctionalTest {
         reportText().contains 'Warning Method io.micronaut.subproject1.Dummy1.value(): Is not binary compatible'
     }
 
+    def "japiCmp only warns when a Micronaut generated class is renamed"() {
+        given:
+        withSample("test-micronaut-module")
+        // Micronaut numbers the bean definitions of factory methods, so adding a method renames the next ones
+        def generated = { String name -> """package io.micronaut.subproject1;
+
+public final class $name {
+
+  public $name() {
+  }
+
+  public Object load() {
+    return null;
+  }
+
+}
+""" }
+        def first = file('subproject1/src/main/java/io/micronaut/subproject1/$Dummy1$Converter1$Definition.java')
+        first.text = generated('$Dummy1$Converter1$Definition')
+        publishBaseline { it }
+        first.delete()
+        file('subproject1/src/main/java/io/micronaut/subproject1/$Dummy1$Converter2$Definition.java').text = generated('$Dummy1$Converter2$Definition')
+
+        when:
+        run ':subproject1:japiCmp'
+
+        then:
+        tasks {
+            succeeded ':subproject1:japiCmp'
+        }
+        reportText().contains('Warning Method io.micronaut.subproject1.$Dummy1$Converter1$Definition.load(): Is not binary compatible')
+        !reportText().contains('Error Method io.micronaut.subproject1.$Dummy1$Converter1$Definition.load()')
+    }
+
     private String reportText() {
         file("subproject1/build/reports/binary-compatibility-subproject1.html").text
             .replaceAll(/<[^>]+>/, ' ')
