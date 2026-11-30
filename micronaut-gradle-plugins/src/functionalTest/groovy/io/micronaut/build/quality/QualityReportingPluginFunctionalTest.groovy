@@ -101,6 +101,7 @@ class QualityReportingPluginFunctionalTest extends AbstractFunctionalTest {
 
         then:
         outputContains 'SONAR sonar.issue.ignore.multicriteria=micronautTestSources'
+        outputContains 'SONAR sonar.exclusions=.github/**'
         outputContains 'SONAR sonar.issue.ignore.multicriteria.micronautTestSources.ruleKey=*'
         outputContains 'SONAR sonar.issue.ignore.multicriteria.micronautTestSources.resourceKey=**/src/test/**'
         def subproject1 = file("subproject1").canonicalFile
@@ -134,6 +135,25 @@ class QualityReportingPluginFunctionalTest extends AbstractFunctionalTest {
         outputContains 'SONAR sonar.issue.ignore.multicriteria=e1,micronautTestSources'
         outputContains 'SONAR sonar.issue.ignore.multicriteria.e1.ruleKey=java:S1192'
         outputContains 'SONAR sonar.issue.ignore.multicriteria.micronautTestSources.resourceKey=**/src/test/**'
+    }
+
+    void "the synced CI tooling is excluded from analysis, besides the exclusions a project declares"() {
+        given:
+        withSample("test-micronaut-module")
+        withSonarPropertiesTask()
+        buildFile << """
+            sonar {
+                properties {
+                    property "sonar.exclusions", "**/example/**"
+                }
+            }
+        """
+
+        when:
+        run 'printSonarProperties'
+
+        then:
+        outputContains 'SONAR sonar.exclusions=**/example/**,.github/**'
     }
 
     void "a subproject that declares its own criteria keeps the test sources criterion"() {
@@ -191,7 +211,7 @@ class QualityReportingPluginFunctionalTest extends AbstractFunctionalTest {
             tasks.register("printSonarProperties") {
                 def sonarProperties = tasks.named("sonar").flatMap { it.properties }
                 doLast {
-                    sonarProperties.get().findAll { k, v -> k.contains("sonar.issue.ignore") || k.endsWith("sonar.sources") || k.endsWith("sonar.tests") }
+                    sonarProperties.get().findAll { k, v -> k.contains("sonar.issue.ignore") || k.endsWith("sonar.exclusions") || k.endsWith("sonar.sources") || k.endsWith("sonar.tests") }
                         .sort()
                         .each { k, v -> println "SONAR \${k}=\${v}" }
                 }
