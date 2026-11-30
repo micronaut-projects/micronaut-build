@@ -114,6 +114,10 @@ public class MicronautBinaryCompatibilityPlugin implements Plugin<Project> {
                     }
                     Task effectiveJar = jar;
                     japicmpTask.configure(task -> {
+                        // A build that turns findBaseline off without naming a baseline version has
+                        // nothing to compare against: skip japiCmp rather than fail it
+                        boolean noBaseline = !baselineTask.get().getEnabled() && !binaryCompatibility.getBaselineVersion().isPresent();
+                        task.onlyIf("findBaseline is enabled or a baseline version is set", t -> !noBaseline);
                         File changesFile = binaryCompatibility.getAcceptedRegressionsFile().get().getAsFile();
                         String changes = "";
                         if (changesFile.exists()) {
