@@ -51,12 +51,79 @@ class JavaBridgeAndSyntheticRuleFunctionalTest extends AbstractFunctionalTest {
         reportText().contains 'Warning Method io.micronaut.subproject1.Dummy1.value(): Is not binary compatible'
     }
 
-    def "japiCmp only warns when a Micronaut generated class is renamed"() {
+    def "japiCmp only warns when adding a factory method renames the bean definitions Micronaut generates"() {
         given:
         withSample("test-micronaut-module")
-        // Micronaut numbers the bean definitions of factory methods, so adding a method renames the next ones
-        def generated = { String name -> """package io.micronaut.subproject1;
+        // Micronaut numbers the bean definitions of factory methods by position: $DummyFactory$Number1$Definition
+        // becomes $DummyFactory$Number2$Definition once a method is added before it
+        def factory = file('subproject1/src/main/java/io/micronaut/subproject1/DummyFactory.java')
+        factory.text = factoryClass(false)
+        publishBaseline { it }
+        factory.text = factoryClass(true)
 
+        when:
+        run ':subproject1:japiCmp'
+
+        then:
+        tasks {
+            succeeded ':subproject1:japiCmp'
+        }
+        reportText().contains('Warning Class io.micronaut.subproject1.$DummyFactory$Number1$Definition: Is not binary compatible')
+        !reportText().contains('Error Class io.micronaut.subproject1.$DummyFactory')
+        !reportText().contains('Error Method io.micronaut.subproject1.$DummyFactory')
+        !reportText().contains('Error Constructor io.micronaut.subproject1.$DummyFactory')
+    }
+
+    private static String factoryClass(boolean withMiddleBean) {
+        """package io.micronaut.subproject1;
+
+import io.micronaut.context.annotation.Factory;
+import jakarta.inject.Singleton;
+
+@Factory
+public class DummyFactory {
+
+  @Singleton
+  String text() {
+    return "text";
+  }
+${withMiddleBean ? """
+  @Singleton
+  Long middle() {
+    return 1L;
+  }
+""" : ''}
+  @Singleton
+  Integer number() {
+    return 1;
+  }
+
+}
+"""
+    }
+
+    def "japiCmp fails when a public method is removed from a hand-written class whose name starts with a dollar"() {
+        given:
+        withSample("test-micronaut-module")
+        def client = file('subproject1/src/main/java/io/micronaut/subproject1/$Client.java')
+        client.text = dollarClass('$Client', false).replace("public Object load()", "public void removedLater() {\n  }\n\n  public Object load()")
+        publishBaseline { it }
+        client.text = dollarClass('$Client', false)
+
+        when:
+        fails ':subproject1:japiCmp'
+
+        then:
+        tasks {
+            failed ':subproject1:japiCmp'
+        }
+        reportText().contains('Error Method io.micronaut.subproject1.$Client.removedLater(): Is not binary compatible')
+    }
+
+    private static String dollarClass(String name, boolean generated) {
+        """package io.micronaut.subproject1;
+
+${generated ? '@io.micronaut.core.annotation.Generated' : ''}
 public final class $name {
 
   public $name() {
@@ -67,22 +134,7 @@ public final class $name {
   }
 
 }
-""" }
-        def first = file('subproject1/src/main/java/io/micronaut/subproject1/$Dummy1$Converter1$Definition.java')
-        first.text = generated('$Dummy1$Converter1$Definition')
-        publishBaseline { it }
-        first.delete()
-        file('subproject1/src/main/java/io/micronaut/subproject1/$Dummy1$Converter2$Definition.java').text = generated('$Dummy1$Converter2$Definition')
-
-        when:
-        run ':subproject1:japiCmp'
-
-        then:
-        tasks {
-            succeeded ':subproject1:japiCmp'
-        }
-        reportText().contains('Warning Method io.micronaut.subproject1.$Dummy1$Converter1$Definition.load(): Is not binary compatible')
-        !reportText().contains('Error Method io.micronaut.subproject1.$Dummy1$Converter1$Definition.load()')
+"""
     }
 
     private String reportText() {

@@ -28,9 +28,8 @@ import me.champeau.gradle.japicmp.report.ViolationTransformer;
 import java.util.Optional;
 
 /**
- * This rule turns errors on internal Java bridge methods, synthetic
- * classes and the classes Micronaut generates (bean definitions,
- * introspections, ...) into warnings.
+ * This rule turns errors on internal Java bridge methods and synthetic
+ * classes into warnings.
  */
 public class JavaBridgeAndSyntheticRule implements ViolationTransformer {
 
@@ -45,24 +44,7 @@ public class JavaBridgeAndSyntheticRule implements ViolationTransformer {
             && hasModifier(clazz.getSyntheticModifier(), SyntheticModifier.SYNTHETIC)) {
             return Optional.of(violation.withSeverity(Severity.warning));
         }
-        if (isMicronautGenerated(type)) {
-            return Optional.of(violation.withSeverity(Severity.warning));
-        }
         return Optional.of(violation);
-    }
-
-    /**
-     * Whether a type is one Micronaut generates, such as {@code $Foo$Definition} or
-     * {@code $Foo$Introspection}: their simple names start with {@code $}. Their names carry
-     * the position of the factory method they come from, so adding a bean method renames
-     * them, and their members are reported on their own, not on a synthetic class.
-     */
-    static boolean isMicronautGenerated(String type) {
-        if (type == null) {
-            return false;
-        }
-        int lastDot = type.lastIndexOf('.');
-        return type.startsWith("$", lastDot + 1);
     }
 
     /**
