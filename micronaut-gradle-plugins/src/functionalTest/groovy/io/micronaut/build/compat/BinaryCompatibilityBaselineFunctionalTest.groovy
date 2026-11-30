@@ -51,6 +51,26 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
         file("subproject1/build/reports/binary-compatibility-subproject1.html").text.contains("against 0.9.0")
     }
 
+    def "japiCmp is skipped when the build turns findBaseline off without a baseline version"() {
+        given:
+        withSample("test-micronaut-module")
+        publishBaselineWithConstructorLaterRemoved()
+        file("subproject1/build.gradle") << """
+            tasks.named("findBaseline") {
+                enabled = false
+            }
+        """
+
+        when:
+        run ':subproject1:japiCmp', '--configuration-cache'
+
+        then:
+        tasks {
+            skipped ':subproject1:findBaseline'
+            skipped ':subproject1:japiCmp'
+        }
+    }
+
     private void publishBaselineWithConstructorLaterRemoved() {
         def dummy = file("subproject1/src/main/java/io/micronaut/subproject1/Dummy1.java")
         def original = dummy.text
