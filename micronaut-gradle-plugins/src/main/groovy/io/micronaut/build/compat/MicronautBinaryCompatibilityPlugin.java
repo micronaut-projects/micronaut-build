@@ -27,8 +27,10 @@ import org.gradle.api.Project;
 import org.gradle.api.Task;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.attributes.AttributeCompatibilityRule;
+import org.gradle.api.attributes.AttributeDisambiguationRule;
 import org.gradle.api.attributes.Bundling;
 import org.gradle.api.attributes.CompatibilityCheckDetails;
+import org.gradle.api.attributes.MultipleCandidatesDetails;
 import org.gradle.api.attributes.Usage;
 import org.gradle.api.attributes.Category;
 import org.gradle.api.attributes.LibraryElements;
@@ -170,9 +172,10 @@ public class MicronautBinaryCompatibilityPlugin implements Plugin<Project> {
         // the detached resolver has its own attributes schema, without the JVM ecosystem's rules: like a Java
         // project, accept a dependency that only publishes a shaded or embedded runtime (such as the Gradle
         // Tooling API) when an external one is requested
-        detachedResolver.getDependencies().getAttributesSchema().attribute(Bundling.BUNDLING_ATTRIBUTE, bundling ->
-            bundling.getCompatibilityRules().add(BundlingCompatibilityRule.class)
-        );
+        detachedResolver.getDependencies().getAttributesSchema().attribute(Bundling.BUNDLING_ATTRIBUTE, bundling -> {
+            bundling.getCompatibilityRules().add(BundlingCompatibilityRule.class);
+            bundling.getDisambiguationRules().add(BundlingDisambiguationRule.class);
+        });
         Configuration configuration = detachedResolver.getConfigurations().detachedConfiguration();
         copyRepositoriesBeforeResolution(project, detachedResolver, configuration);
         configuration.setCanBeConsumed(false);
@@ -279,7 +282,7 @@ public class MicronautBinaryCompatibilityPlugin implements Plugin<Project> {
 
     /**
      * The JVM ecosystem's bundling compatibility: a consumer that asks for external dependencies also accepts a
-     * component published only with its dependencies embedded or shaded. An exact match is still preferred.
+     * component published only with its dependencies embedded or shaded. Public since 8.2.7.
      */
     public static class BundlingCompatibilityRule implements AttributeCompatibilityRule<Bundling> {
         @Override
@@ -289,6 +292,29 @@ public class MicronautBinaryCompatibilityPlugin implements Plugin<Project> {
             if (consumer != null && producer != null && Bundling.EXTERNAL.equals(consumer.getName())
                 && (Bundling.EMBEDDED.equals(producer.getName()) || Bundling.SHADOWED.equals(producer.getName()))) {
                 details.compatible();
+            }
+        }
+    }
+
+    /**
+     * The JVM ecosystem's bundling preference when several variants are compatible: the requested bundling,
+     * then external, then embedded, so a component published both embedded and shaded is not ambiguous.
+     * Not API: Gradle instantiates it.
+     */
+    static class BundlingDisambiguationRule implements AttributeDisambiguationRule<Bundling> {
+        @Override
+        public void execute(MultipleCandidatesDetails<Bundling> details) {
+            Bundling consumer = details.getConsumerValue();
+            for (String preferred : new String[] {consumer == null ? null : consumer.getName(), Bundling.EXTERNAL, Bundling.EMBEDDED}) {
+                if (preferred == null) {
+                    continue;
+                }
+                for (Bundling candidate : details.getCandidateValues()) {
+                    if (preferred.equals(candidate.getName())) {
+                        details.closestMatch(candidate);
+                        return;
+                    }
+                }
             }
         }
     }
