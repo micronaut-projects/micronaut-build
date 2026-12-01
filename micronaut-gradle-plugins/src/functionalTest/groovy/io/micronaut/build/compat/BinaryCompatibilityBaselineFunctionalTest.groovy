@@ -47,6 +47,33 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
         file("subproject1/build/reports/binary-compatibility-subproject1.html").text.contains("against 0.9.0")
     }
 
+    def "japiCmp does not resolve the baseline from a repository the build removed after applying the plugin"() {
+        given:
+        withSample("test-micronaut-module")
+        publishBaselineWithConstructorLaterRemoved(false)
+        // a repository that cannot be reached, removed again and replaced by the one holding the baseline
+        file("subproject1/build.gradle") << """
+            def unreachable = repositories.maven {
+                name = "removedLater"
+                url = "http://127.0.0.1:1/unreachable"
+            }
+            repositories.remove(unreachable)
+            repositories {
+                maven { url = rootProject.layout.buildDirectory.dir("repo").get().asFile }
+            }
+        """
+
+        when:
+        fails ':subproject1:japiCmp'
+
+        then:
+        tasks {
+            failed ':subproject1:japiCmp'
+        }
+        errorOutputContains 'Detected binary changes'
+        !result.output.contains('127.0.0.1:1')
+    }
+
     def "japiCmp fails instead of comparing against nothing when the configuration cache resolves the baseline before findBaseline"() {
         given:
         withSample("test-micronaut-module")
