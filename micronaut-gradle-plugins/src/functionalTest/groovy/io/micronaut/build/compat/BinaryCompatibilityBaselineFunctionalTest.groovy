@@ -25,6 +25,82 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
         file("subproject1/build/reports/binary-compatibility-subproject1.html").text.contains("against 0.9.0")
     }
 
+    def "japiCmp resolves the baseline from a repository the build declares after applying the plugin"() {
+        given:
+        withSample("test-micronaut-module")
+        publishBaselineWithConstructorLaterRemoved(false)
+        // like a build whose repositories block follows its plugins block
+        file("subproject1/build.gradle") << """
+            repositories {
+                maven { url = rootProject.layout.buildDirectory.dir("repo").get().asFile }
+            }
+        """
+
+        when:
+        fails ':subproject1:japiCmp'
+
+        then:
+        tasks {
+            failed ':subproject1:japiCmp'
+        }
+        errorOutputContains 'Detected binary changes'
+        file("subproject1/build/reports/binary-compatibility-subproject1.html").text.contains("against 0.9.0")
+    }
+
+    def "japiCmp does not resolve the baseline from a repository the build removed after applying the plugin"() {
+        given:
+        withSample("test-micronaut-module")
+        publishBaselineWithConstructorLaterRemoved(false)
+        // a repository that cannot be reached, removed again and replaced by the one holding the baseline
+        file("subproject1/build.gradle") << """
+            def unreachable = repositories.maven {
+                name = "removedLater"
+                url = "http://127.0.0.1:1/unreachable"
+            }
+            repositories.remove(unreachable)
+            repositories {
+                maven { url = rootProject.layout.buildDirectory.dir("repo").get().asFile }
+            }
+        """
+
+        when:
+        fails ':subproject1:japiCmp'
+
+        then:
+        tasks {
+            failed ':subproject1:japiCmp'
+        }
+        errorOutputContains 'Detected binary changes'
+        !result.output.contains('127.0.0.1:1')
+    }
+
+    def "japiCmp does not resolve the baseline from a repository the build replaces in a later afterEvaluate callback"() {
+        given:
+        withSample("test-micronaut-module")
+        publishBaselineWithConstructorLaterRemoved(false)
+        // the replacement happens in a callback registered after the plugin's own
+        file("subproject1/build.gradle") << """
+            def unreachable = repositories.maven {
+                name = "replacedLater"
+                url = "http://127.0.0.1:1/unreachable"
+            }
+            afterEvaluate {
+                repositories.remove(unreachable)
+                repositories.maven { url = rootProject.layout.buildDirectory.dir("repo").get().asFile }
+            }
+        """
+
+        when:
+        fails ':subproject1:japiCmp'
+
+        then:
+        tasks {
+            failed ':subproject1:japiCmp'
+        }
+        errorOutputContains 'Detected binary changes'
+        !result.output.contains('127.0.0.1:1')
+    }
+
     def "japiCmp fails instead of comparing against nothing when the configuration cache resolves the baseline before findBaseline"() {
         given:
         withSample("test-micronaut-module")
@@ -71,7 +147,7 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
         }
     }
 
-    private void publishBaselineWithConstructorLaterRemoved() {
+    private void publishBaselineWithConstructorLaterRemoved(boolean repositoryBeforePlugins = true) {
         def dummy = file("subproject1/src/main/java/io/micronaut/subproject1/Dummy1.java")
         def original = dummy.text
         dummy.text = original.replace("public boolean itWorks()", "public Dummy1() {\n  }\n\n  public Dummy1(String removedLater) {\n  }\n\n  public boolean itWorks()")
@@ -80,13 +156,14 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
 
         dummy.text = original
         gradlePropertiesFile.text = gradlePropertiesFile.text.replace("projectVersion=0.9.0", "projectVersion=0.9.1-SNAPSHOT")
-        // the baseline resolver copies the project repositories when the plugin is applied
-        settingsFile << """
-            def baselineRepo = new File(settingsDir, "build/repo")
-            gradle.beforeProject { p ->
-                p.repositories.maven { url = baselineRepo }
-            }
-        """
+        if (repositoryBeforePlugins) {
+            settingsFile << """
+                def baselineRepo = new File(settingsDir, "build/repo")
+                gradle.beforeProject { p ->
+                    p.repositories.maven { url = baselineRepo }
+                }
+            """
+        }
         // findBaseline looks the previous release up in the published maven-metadata.xml
         file("subproject1/build.gradle") << """
             tasks.named("findBaseline") {
