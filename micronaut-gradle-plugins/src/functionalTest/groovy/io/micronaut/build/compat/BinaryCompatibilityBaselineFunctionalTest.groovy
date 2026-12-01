@@ -101,6 +101,34 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
         !result.output.contains('127.0.0.1:1')
     }
 
+    def "japiCmp resolves a baseline that depends on a library published only as a shaded runtime"() {
+        given:
+        withSample("test-micronaut-module")
+        // like the Gradle Tooling API: its Gradle metadata only has a variant with shadowed bundling
+        def shadedRepo = publishShadedOnlyLibrary()
+        settingsFile << """
+            gradle.beforeProject { p ->
+                p.repositories.maven { url = new File("${shadedRepo.absolutePath}") }
+            }
+        """
+        file("subproject1/build.gradle") << """
+            dependencies {
+                implementation "com.example:shaded-only:1.0"
+            }
+        """
+        publishBaselineWithConstructorLaterRemoved()
+
+        when:
+        fails ':subproject1:japiCmp'
+
+        then:
+        tasks {
+            failed ':subproject1:japiCmp'
+        }
+        errorOutputContains 'Detected binary changes'
+        file("subproject1/build/reports/binary-compatibility-subproject1.html").text.contains("against 0.9.0")
+    }
+
     def "japiCmp fails instead of comparing against nothing when the configuration cache resolves the baseline before findBaseline"() {
         given:
         withSample("test-micronaut-module")
@@ -145,6 +173,53 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
             skipped ':subproject1:findBaseline'
             skipped ':subproject1:japiCmp'
         }
+    }
+
+    private File publishShadedOnlyLibrary() {
+        def repo = file("shaded-repo")
+        def dir = new File(repo, "com/example/shaded-only/1.0")
+        dir.mkdirs()
+        def jar = new File(dir, "shaded-only-1.0.jar")
+        new java.util.jar.JarOutputStream(new FileOutputStream(jar)).close()
+        new File(dir, "shaded-only-1.0.pom").text = """<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <!-- do_not_remove: published-with-gradle-metadata -->
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.example</groupId>
+  <artifactId>shaded-only</artifactId>
+  <version>1.0</version>
+</project>
+"""
+        def bytes = jar.bytes
+        def hash = { String algorithm -> java.security.MessageDigest.getInstance(algorithm).digest(bytes).encodeHex().toString() }
+        new File(dir, "shaded-only-1.0.module").text = """{
+  "formatVersion": "1.1",
+  "component": { "group": "com.example", "module": "shaded-only", "version": "1.0" },
+  "variants": [
+    {
+      "name": "shadedRuntimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "shadowed",
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "shaded-only-1.0.jar",
+          "url": "shaded-only-1.0.jar",
+          "size": ${bytes.length},
+          "sha512": "${hash('SHA-512')}",
+          "sha256": "${hash('SHA-256')}",
+          "sha1": "${hash('SHA-1')}",
+          "md5": "${hash('MD5')}"
+        }
+      ]
+    }
+  ]
+}
+"""
+        repo
     }
 
     private void publishBaselineWithConstructorLaterRemoved(boolean repositoryBeforePlugins = true) {
