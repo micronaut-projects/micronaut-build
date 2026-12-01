@@ -56,6 +56,12 @@ catalog import is required. It can also be selected with the
 `micronautPlatformVersion` Gradle property. No platform version is bundled into
 the plugin, so the consuming project controls platform upgrades.
 
+For platform catalog aliases only, use
+`importMicronautCatalogFromGAV("io.micronaut.platform:micronaut-platform:5.2.5")`.
+This exposes `mnPlatform` without requiring a platform selector or activating
+the imported BOM. Any configured platform still controls automatic dependency
+management independently, even if the imported catalog uses a different version.
+
 Enum imports apply their BOM by default; pass `false` for catalog-only access.
 The deprecated one-argument string overload remains catalog-only. To migrate
 `importMicronautCatalog("micronaut-sql")` without changing that behavior, use
@@ -95,6 +101,11 @@ fails unless an explicit override is supplied. Existing manually declared
 `mnTest` and `mnLogging` catalogs are preserved. Their version selectors choose
 catalogs and do not independently enforce test/logging BOM versions.
 
+Core platform fallback is initialized during `settingsEvaluated`, before project
+configuration. `getMicronautVersion()` reads the stored value without resolving
+catalogs or changing repositories. Catalog imports can look up versions earlier
+when needed.
+
 Enum imports retain accessor names such as `mnReactor`, `mnSql`, and `mnSerde`;
 `MicronautBom.TEST_RESOURCES` creates `mnTestResources`. Use the no-argument call
 for the standard `mn` catalog: `MicronautBom.CORE` creates `mnCore`. The enum lists
@@ -109,9 +120,11 @@ POM imports, so consumers do not inherit the platform used to build a module.
 
 Included module BOMs feed implementation, test, and annotation-processor classpaths
 through `globalBoms` or the application's `micronautBoms` bucket. Plain Java
-projects receive the required wiring automatically. Each project's
-`micronautBuild.enableBom = false` disables this management; manually declared
-BOM dependencies remain under the project's control.
+projects receive the required wiring without applying Micronaut project plugins
+or creating a `micronautBuild` extension. When the extension exists,
+`micronautBuild.enableBom = false` disables this management, including when a
+module plugin adds it after Java. Without the extension, management defaults to
+enabled. Manually declared BOM dependencies remain under the project's control.
 
 All BOMs use normal `platform()` dependencies, without automatic enforcement.
 A local override selects the catalog and requested BOM version; it does not

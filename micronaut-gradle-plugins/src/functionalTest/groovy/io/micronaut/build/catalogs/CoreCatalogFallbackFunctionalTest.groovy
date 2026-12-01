@@ -8,6 +8,66 @@ class CoreCatalogFallbackFunctionalTest extends AbstractFunctionalTest {
     private static final String MODULE = 'io.micronaut.example:micronaut-example-bom'
     private static final String PLATFORM_MODULE = 'io.micronaut.reactor:micronaut-reactor-bom'
 
+    void 'core getter is read-only before settings evaluation with #selector'() {
+        given:
+        setupProject("""
+            [versions]
+            micronaut-platform = "3.0"
+            $selector
+        """)
+        settingsFile.text = settingsFile.text.replace("micronautBuild { importMicronautCatalog('example', false) }", """
+            def buildSettings = extensions.getByType(io.micronaut.build.MicronautBuildSettingsExtension)
+            def repositories = dependencyResolutionManagement.repositories
+            def repositoryNames = repositories.collect { it.name }
+            dependencyResolutionManagement.repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
+            assert buildSettings.micronautVersion == $before
+            assert buildSettings.micronautVersion == $before
+            assert repositories.collect { it.name } == repositoryNames
+            assert dependencyResolutionManagement.repositoriesMode.get() == RepositoriesMode.PREFER_SETTINGS
+            println 'Core getter left repositories unchanged'
+            gradle.settingsEvaluated {
+                assert buildSettings.micronautVersion == '$after'
+                println 'Core version initialized during settings evaluation'
+            }
+            include 'one', 'two'
+        """)
+        for (String path : ['build.gradle', 'one/build.gradle', 'two/build.gradle']) {
+            file(path).text = """
+                plugins { id 'java' }
+                tasks.register('verifyCoreVersion') {
+                    inputs.property('coreVersion', project.property('micronautVersion'))
+                    inputs.property('projectPath', project.path)
+                    doLast {
+                        assert inputs.properties.coreVersion == '$after'
+                        println 'Core version for ' + inputs.properties.projectPath + ': ' + inputs.properties.coreVersion
+                    }
+                }
+            """
+        }
+
+        when:
+        run 'verifyCoreVersion', '--offline', '--configuration-cache'
+
+        then:
+        outputContains 'Core getter left repositories unchanged'
+        outputContains 'Core version initialized during settings evaluation'
+        outputContains "Core version for :: $after"
+        outputContains "Core version for :one: $after"
+        outputContains "Core version for :two: $after"
+
+        when:
+        run 'verifyCoreVersion', '--offline', '--configuration-cache'
+
+        then:
+        outputContains 'Reusing configuration cache.'
+        outputContains "Core version for :two: $after"
+
+        where:
+        selector              | before  | after
+        ''                    | 'null'  | '5.0'
+        'micronaut = "6.0"'    | "'6.0'" | '6.0'
+    }
+
     void 'test and logging catalogs use #source versions with optional overrides'() {
         given:
         setupProject("""
@@ -665,11 +725,11 @@ class CoreCatalogFallbackFunctionalTest extends AbstractFunctionalTest {
         outputContains 'Catalog marker: 3.0'
     }
 
-    void 'core supplies a version when the selected platform has no entry'() {
+    void 'core supplies a version when the selected platform has no entry with selector #selector'() {
         given:
         setupProject("""
             [versions]
-            micronaut = "5.0"
+            $selector
             micronaut-platform = "3.0"
             [libraries]
             example = { module = "$MODULE" }
@@ -680,6 +740,9 @@ class CoreCatalogFallbackFunctionalTest extends AbstractFunctionalTest {
 
         then:
         outputContains 'Catalog marker: 2.0'
+
+        where:
+        selector << ['micronaut = "5.0"', '']
     }
 
     void 'platform supplies a module absent from core using different aliases and supports configuration cache'() {
@@ -830,7 +893,8 @@ class CoreCatalogFallbackFunctionalTest extends AbstractFunctionalTest {
             [libraries]
             example = { module = "io.micronaut.example:micronaut-example-bom", version = "1.0" }
         ''')
-        setupBomConsumer(true, true, '3.0', 'io.micronaut.platform:micronaut-platform', kind == 'application')
+        setupBomConsumer(true, true, '3.0', 'io.micronaut.platform:micronaut-platform',
+            kind == 'application', kind != 'plain Java')
         file('gradle.properties') << 'title=Platform publication fixture\n'
         new java.util.jar.JarOutputStream(new FileOutputStream(file('repo/example/managed/3.0/managed-3.0.jar'))).close()
         def consumer = file('consumer/build.gradle')
@@ -933,7 +997,7 @@ class CoreCatalogFallbackFunctionalTest extends AbstractFunctionalTest {
         enabled << [true, false]
     }
 
-    void 'BOM coverage reaches Java projects with platform #platform enabled #enabled and existing extension #extension'() {
+    void 'BOM coverage reaches Java projects with platform #platform enabled #enabled and extension #extensionOrder'() {
         given:
         setupProject("""
             [versions]
@@ -946,10 +1010,15 @@ class CoreCatalogFallbackFunctionalTest extends AbstractFunctionalTest {
             settingsFile.text = settingsFile.text.replace("importMicronautCatalog('example', false)", "importMicronautCatalog('example', true)")
         }
         setupBomConsumer(enabled, enabled, platform ? '3.0' : '1.0',
-            platform ? 'io.micronaut.platform:micronaut-platform' : MODULE)
+            platform ? 'io.micronaut.platform:micronaut-platform' : MODULE, false, extensionOrder != 'absent')
         def consumer = file('consumer/build.gradle')
+        String plugins = [
+            'before Java': "id 'io.micronaut.build.internal.java-base'; id 'java-library'",
+            'after Java': "id 'java-library'; id 'io.micronaut.build.internal.java-base'",
+            'absent': "id 'java-library'"
+        ][extensionOrder]
         consumer.text = consumer.text.replace("id 'io.micronaut.build.internal.common'",
-            extension ? "id 'java-library'; id 'io.micronaut.build.internal.java-base'" : "id 'java-library'")
+            plugins)
             .replace('inputs.properties.coreEnabled == ' + enabled, 'inputs.properties.coreEnabled == false')
 
         when:
@@ -965,15 +1034,17 @@ class CoreCatalogFallbackFunctionalTest extends AbstractFunctionalTest {
         outputContains 'Reusing configuration cache.'
 
         where:
-        platform | enabled | extension
-        true     | true    | true
-        true     | false   | true
-        false    | true    | true
-        false    | false   | true
-        true     | true    | false
-        true     | false   | false
-        false    | true    | false
-        false    | false   | false
+        platform | enabled | extensionOrder
+        true     | true    | 'before Java'
+        true     | false   | 'before Java'
+        false    | true    | 'before Java'
+        false    | false   | 'before Java'
+        true     | true    | 'after Java'
+        true     | false   | 'after Java'
+        false    | true    | 'after Java'
+        false    | false   | 'after Java'
+        true     | true    | 'absent'
+        false    | true    | 'absent'
     }
 
     void 'configured platform property is also automatically applied'() {
@@ -1011,25 +1082,48 @@ class CoreCatalogFallbackFunctionalTest extends AbstractFunctionalTest {
         outputContains 'BOM included: true'
     }
 
-    void 'unconfigured platform rejects catalog-only string import #argument'() {
+    void 'platform catalog import via #notation does not activate its BOM with configured platform #configured'() {
         given:
-        setupProject('''
+        setupProject("""
+            [versions]
+            micronaut = "5.0"
+            ${configured ? 'micronaut-platform = "3.0"' : ''}
             [libraries]
-            example = { module = "io.micronaut.platform:micronaut-platform", version = "3.0" }
-        ''', 'mnPlatform')
-        settingsFile.text = settingsFile.text.replace("importMicronautCatalog('example', false)", "importMicronautCatalog('example'$argument)")
+            platform-catalog = { module = "io.micronaut.platform:micronaut-platform", version = "4.0" }
+        """, 'mnPlatform')
+        publishCatalog('io.micronaut.platform:micronaut-platform', '4.0', '[libraries]\nmarker = "example:marker:4.0"')
+        String call = notation == 'GAV' ?
+            'importMicronautCatalogFromGAV("io.micronaut.platform:micronaut-platform:4.0")' :
+            "importMicronautCatalog('platform-catalog'${notation == 'string default' ? '' : ', false'})"
+        settingsFile.text = settingsFile.text.replace("importMicronautCatalog('example', false)", call)
+        setupBomConsumer(true, configured, '3.0', 'io.micronaut.platform:micronaut-platform')
 
         when:
-        fails 'help', '--offline'
+        run 'verifyCatalog', ':consumer:verifyBom', '--offline', '--configuration-cache'
 
         then:
-        errorOutputContains 'The platform must be imported using importMicronautCatalog(alias, true).'
+        outputContains 'Catalog marker: 4.0'
+        outputContains "BOM included: $configured"
+
+        when:
+        run 'verifyCatalog', ':consumer:verifyBom', '--offline', '--configuration-cache'
+
+        then:
+        outputContains 'Reusing configuration cache.'
+        outputContains 'Catalog marker: 4.0'
+        outputContains "BOM included: $configured"
 
         where:
-        argument << ['', ', false']
+        notation         | configured
+        'GAV'            | false
+        'GAV'            | true
+        'string default' | false
+        'string default' | true
+        'string false'   | false
+        'string false'   | true
     }
 
-    void 'unconfigured platform requires an explicit BOM request'() {
+    void 'platform constraints can be requested explicitly without a configured selector'() {
         given:
         setupProject('''
             [versions]
@@ -1074,20 +1168,24 @@ class CoreCatalogFallbackFunctionalTest extends AbstractFunctionalTest {
     }
 
     private void setupBomConsumer(boolean enableBom, boolean included, String version,
-                                  String includedModule = MODULE, boolean application = false) {
+                                  String includedModule = MODULE, boolean application = false,
+                                  boolean configureExtension = true) {
         settingsFile << "\ninclude 'consumer'\n"
         file('gradle.properties').text = 'projectVersion=1.0.0-SNAPSHOT\n'
         file("repo/example/managed/$version/managed-${version}.pom").text = """
             <project><modelVersion>4.0.0</modelVersion><groupId>example</groupId>
             <artifactId>managed</artifactId><version>$version</version></project>
         """
-        file('consumer/build.gradle').text = '''
-            plugins { id 'io.micronaut.build.internal.common' }
-            repositories { maven { url = rootProject.file('repo') } }
+        String extensionConfiguration = '''
             micronautBuild {
                 enableBom = ENABLE_BOM
                 enableProcessing = false
             }
+        '''
+        file('consumer/build.gradle').text = '''
+            plugins { id 'io.micronaut.build.internal.common' }
+            repositories { maven { url = rootProject.file('repo') } }
+            BUILD_EXTENSION_CONFIGURATION
             dependencies {
                 implementation 'example:managed'
                 annotationProcessor 'example:managed'
@@ -1122,11 +1220,18 @@ class CoreCatalogFallbackFunctionalTest extends AbstractFunctionalTest {
                     println 'BOM included: INCLUDED'
                 }
             }
-        '''.replace('ENABLE_BOM', enableBom.toString()).replace('INCLUDED', included.toString()).replace('EXPECTED_VERSION', version)
+        '''.replace('BUILD_EXTENSION_CONFIGURATION', configureExtension ? extensionConfiguration : '')
+            .replace('ENABLE_BOM', enableBom.toString()).replace('INCLUDED', included.toString()).replace('EXPECTED_VERSION', version)
             .replace('EXTRA_CONFIGURATION', includedModule == 'io.micronaut.platform:micronaut-platform' ? 'compileClasspath' : 'globalBoms')
         def (bomGroup, bomName) = includedModule.split(':')
         def consumer = file('consumer/build.gradle')
         consumer.text = consumer.text.replace('io.micronaut.example', bomGroup).replace('micronaut-example-bom', bomName)
+        if (!configureExtension) {
+            consumer << '''
+                assert extensions.findByName('micronautBuild') == null
+                assert !plugins.any { it.class.name.startsWith('io.micronaut.build.MicronautBuildExtensionPlugin') }
+            '''
+        }
         if (application) {
             consumer.text = consumer.text.replace('io.micronaut.build.internal.common', 'io.micronaut.build.internal.java-base')
                 .replace('globalBoms', 'micronautBoms')

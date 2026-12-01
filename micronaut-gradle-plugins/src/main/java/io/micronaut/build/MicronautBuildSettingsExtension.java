@@ -114,7 +114,7 @@ public abstract class MicronautBuildSettingsExtension {
     private final Set<String> includedBoms = new HashSet<>();
     private final Map<MicronautBom, Provider<String>> platformBomVersions = new EnumMap<>(MicronautBom.class);
     private final Settings settings;
-    private final String micronautVersion;
+    private String micronautVersion;
     private final String micronautTestVersion;
     private final String micronautLoggingVersion;
     private final VersionCatalogTomlModel versionCatalogTomlModel;
@@ -137,6 +137,12 @@ public abstract class MicronautBuildSettingsExtension {
         String platformVersion = determineMicronautVersion("micronaut-platform", null);
         if (platformVersion != null) {
             includeImportedBom("io.micronaut.platform:micronaut-platform:" + platformVersion);
+            settings.getGradle().settingsEvaluated(unused -> {
+                if (micronautVersion == null) {
+                    configureRepositories(settings.getDependencyResolutionManagement());
+                    micronautVersion = baseCatalogVersion("micronaut", null, MicronautBom.CORE, null);
+                }
+            });
         }
         settings.getDependencyResolutionManagement().getVersionCatalogs().configureEach(catalog -> {
             var prefix = "override." + catalog.getName() + ".";
@@ -190,11 +196,14 @@ public abstract class MicronautBuildSettingsExtension {
         return null;
     }
 
+    /**
+     * Returns the known core version without resolving catalogs or configuring repositories.
+     * Platform fallback is available after settings evaluation.
+     *
+     * @return the core version, or {@code null} if not yet available
+     */
     public String getMicronautVersion() {
-        if (micronautVersion == null && determineMicronautVersion("micronaut-platform", null) != null) {
-            configureRepositories(settings.getDependencyResolutionManagement());
-        }
-        return baseCatalogVersion("micronaut", micronautVersion, MicronautBom.CORE, null);
+        return micronautVersion;
     }
 
     private String determineMicronautVersion() {
@@ -257,14 +266,14 @@ public abstract class MicronautBuildSettingsExtension {
      * Importing the catalog will implicitly add the shared repositories.
      */
     public void importMicronautCatalog() {
-        String coreVersion = getMicronautVersion();
-        if (coreVersion != null) {
-            settings.dependencyResolutionManagement(mgmt -> {
-                configureRepositories(mgmt);
+        settings.dependencyResolutionManagement(mgmt -> {
+            configureRepositories(mgmt);
+            String coreVersion = baseCatalogVersion("micronaut", micronautVersion, MicronautBom.CORE, null);
+            if (coreVersion != null) {
                 String artifactId = coreBomArtifactId(coreVersion);
                 mgmt.getVersionCatalogs().create("mn", catalog -> catalog.from(MicronautBom.CORE.getGroupId() + ":" + artifactId + ":" + coreVersion));
-            });
-        }
+            }
+        });
         settings.getGradle().settingsEvaluated(unused -> {
             settings.dependencyResolutionManagement(mgmt -> {
                 configureRepositories(mgmt);
@@ -303,6 +312,10 @@ public abstract class MicronautBuildSettingsExtension {
      * The name of the catalog is derived from the artifact id in the GAV
      * coordinates. For example, if the artifact id is "micronaut-aws-bom",
      * then the derived catalog name will be "mnAws".
+     * Platform catalogs are also supported without a platform selector.
+     * This method imports aliases only and does not apply BOM constraints.
+     *
+     * @param gavCoordinates the catalog coordinates in {@code group:artifact:version} form
      */
     public void importMicronautCatalogFromGAV(String gavCoordinates) {
         settings.dependencyResolutionManagement(mgmt -> {
@@ -346,12 +359,8 @@ public abstract class MicronautBuildSettingsExtension {
 
     private void importCatalog(DependencyResolutionManagement mgmt, String gavCoordinates, boolean includeBOM) {
         List<String> parts = Arrays.asList(gavCoordinates.split(":"));
-        String groupId = parts.get(0);
-        String artifactId = parts.get(1);
-        if (isMicronautPlatform(groupId, artifactId) && !includeBOM && determineMicronautVersion("micronaut-platform", null) == null) {
-            throw new IllegalStateException("The platform must be imported using importMicronautCatalog(alias, true).");
-        }
         if (parts.size() == 3) {
+            String artifactId = parts.get(1);
             String name = "mn";
             if (artifactId.startsWith(MICRONAUT_PROJECT_PREFIX)) {
                 artifactId = artifactId.substring(MICRONAUT_PROJECT_PREFIX.length());
@@ -394,9 +403,9 @@ public abstract class MicronautBuildSettingsExtension {
      * Imports a Micronaut catalog, optionally applying its BOM through the existing
      * {@code globalBoms} or application {@code micronautBoms} configuration in
      * projects using the maintainer build extension. Java projects without that
-     * extension receive it and a {@code globalBoms} bucket. These provide implementation and
-     * annotation-processor constraints.
-     * The project's {@code enableBom} setting also controls these BOMs.
+     * extension receive the BOM wiring without applying additional plugins.
+     * The extension's {@code enableBom} setting controls these BOMs when present;
+     * otherwise BOM management is enabled.
      * Included module BOMs use normal platform dependencies for both local resolution
      * and published configurations, without forcing their managed versions.
      * The Micronaut platform is applied only to resolvable, non-consumable classpaths
@@ -453,8 +462,15 @@ public abstract class MicronautBuildSettingsExtension {
         String[] parts = coordinates.split(":", 3);
         boolean buildOnly = isMicronautPlatform(parts[0], parts[1]);
         settings.getGradle().beforeProject(project -> {
+            var bomEnabled = project.getObjects().property(Boolean.class).convention(true);
+            var extension = project.getExtensions().findByType(MicronautBuildExtension.class);
+            if (extension != null) {
+                bomEnabled.set(extension.getEnableBom());
+            }
+            project.getPlugins().withType(MicronautBuildExtensionPlugin.class).configureEach(unused ->
+                bomEnabled.set(project.getExtensions().getByType(MicronautBuildExtension.class).getEnableBom())
+            );
             project.getPluginManager().withPlugin("java", javaPlugin -> {
-                project.getPluginManager().apply(MicronautBuildExtensionPlugin.class);
                 var boms = project.getConfigurations().maybeCreate("globalBoms");
                 boms.setCanBeResolved(false);
                 boms.setCanBeConsumed(false);
@@ -462,31 +478,26 @@ public abstract class MicronautBuildSettingsExtension {
                     project.getConfigurations().getByName(name).extendsFrom(boms);
                 }
             });
-            project.getPlugins().withType(MicronautBuildExtensionPlugin.class).configureEach(unused -> {
-                if (buildOnly) {
-                    var extension = project.getExtensions().getByType(MicronautBuildExtension.class);
-                    project.getConfigurations().configureEach(configuration ->
-                        configuration.getDependencies().addAllLater(extension.getEnableBom().map(enabled -> {
-                            boolean managed = configuration.getHierarchy().stream().anyMatch(parent ->
-                                parent.getName().equals("globalBoms") || parent.getName().equals("micronautBoms"));
-                            // The platform is a local build baseline, never a published dependency.
-                            return enabled && configuration.isCanBeResolved() && !configuration.isCanBeConsumed() && managed
-                                ? Collections.singletonList(project.getDependencies().platform(coordinates))
-                                : Collections.emptyList();
-                        }))
+            if (buildOnly) {
+                project.getConfigurations().configureEach(configuration ->
+                    configuration.getDependencies().addAllLater(bomEnabled.map(enabled -> {
+                        boolean managed = configuration.getHierarchy().stream().anyMatch(parent ->
+                            parent.getName().equals("globalBoms") || parent.getName().equals("micronautBoms"));
+                        // The platform is a local build baseline, never a published dependency.
+                        return enabled && configuration.isCanBeResolved() && !configuration.isCanBeConsumed() && managed
+                            ? Collections.singletonList(project.getDependencies().platform(coordinates))
+                            : Collections.emptyList();
+                    }))
+                );
+            } else {
+                project.getConfigurations().matching(configuration -> configuration.getName().equals("globalBoms") ||
+                        configuration.getName().equals("micronautBoms"))
+                    .configureEach(configuration ->
+                        configuration.getDependencies().addAllLater(bomEnabled.map(enabled ->
+                            enabled ? Collections.singletonList(project.getDependencies().platform(coordinates)) : Collections.emptyList()
+                        ))
                     );
-                }
-                if (!buildOnly) {
-                    project.getConfigurations().matching(configuration -> configuration.getName().equals("globalBoms") ||
-                            configuration.getName().equals("micronautBoms"))
-                        .configureEach(configuration -> {
-                            var extension = project.getExtensions().getByType(MicronautBuildExtension.class);
-                            configuration.getDependencies().addAllLater(extension.getEnableBom().map(enabled ->
-                                enabled ? Collections.singletonList(project.getDependencies().platform(coordinates)) : Collections.emptyList()
-                            ));
-                        });
-                }
-            });
+            }
         });
     }
 
@@ -501,7 +512,7 @@ public abstract class MicronautBuildSettingsExtension {
                 return coordinates;
             }
         }
-        String coreVersion = getMicronautVersion();
+        String coreVersion = baseCatalogVersion("micronaut", micronautVersion, MicronautBom.CORE, null);
         if (coreVersion != null) {
             if (coreCatalog == null) {
                 coreCatalog = catalogConfiguration(MicronautBom.CORE.getGroupId() + ":" + coreBomArtifactId(coreVersion) + ":" + coreVersion);
