@@ -165,8 +165,8 @@ public class MicronautBinaryCompatibilityPlugin implements Plugin<Project> {
      */
     private static Configuration createDetachedConfigurationWithWorkaroundGradleResolutionError(Project project) {
         var detachedResolver = ((ProjectInternal) project).newDetachedResolver();
-        copyRepositoriesOnceEvaluated(project, detachedResolver);
         Configuration configuration = detachedResolver.getConfigurations().detachedConfiguration();
+        copyRepositoriesBeforeResolution(project, detachedResolver, configuration);
         configuration.setCanBeConsumed(false);
         configuration.setCanBeResolved(true);
         configuration.getAttributes().attribute(
@@ -193,26 +193,22 @@ public class MicronautBinaryCompatibilityPlugin implements Plugin<Project> {
     }
 
     /**
-     * Gives the detached resolver the project's repositories as they are once the build script has run: a build may
-     * declare, remove or replace repositories after applying the plugin, and the baseline's own dependencies can
-     * live there. Copied in order, so they are searched as the project's are.
+     * Gives the detached resolver the project's repositories right before the configuration resolves: a build may
+     * declare, remove or replace repositories after applying the plugin, even in an {@code afterEvaluate} callback,
+     * and the baseline's own dependencies can live there. Copied in order, so they are searched as the project's are.
      */
-    private static void copyRepositoriesOnceEvaluated(Project project, ProjectInternal.DetachedResolver detachedResolver) {
-        Runnable copy = () -> {
+    private static void copyRepositoriesBeforeResolution(Project project, ProjectInternal.DetachedResolver detachedResolver,
+                                                         Configuration configuration) {
+        configuration.getIncoming().beforeResolve(dependencies -> {
             detachedResolver.getRepositories().clear();
             detachedResolver.getRepositories().addAll(project.getRepositories());
-        };
-        if (project.getState().getExecuted()) {
-            copy.run();
-        } else {
-            project.afterEvaluate(p -> copy.run());
-        }
+        });
     }
 
     private static Configuration createVersionCatalogResolutionConfiguration(Project project) {
         var detachedResolver = ((ProjectInternal) project).newDetachedResolver();
-        copyRepositoriesOnceEvaluated(project, detachedResolver);
         Configuration configuration = detachedResolver.getConfigurations().detachedConfiguration();
+        copyRepositoriesBeforeResolution(project, detachedResolver, configuration);
         configuration.setCanBeConsumed(false);
         configuration.setCanBeResolved(true);
         configuration.getAttributes().attribute(
