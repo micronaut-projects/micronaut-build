@@ -101,14 +101,14 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
         !result.output.contains('127.0.0.1:1')
     }
 
-    def "japiCmp resolves a baseline that depends on a library published only as a shaded runtime"() {
+    def "japiCmp resolves a baseline that depends on a library published only as #description"() {
         given:
         withSample("test-micronaut-module")
-        // like the Gradle Tooling API: its Gradle metadata only has a variant with shadowed bundling
-        def shadedRepo = publishShadedOnlyLibrary()
+        // like the Gradle Tooling API, whose Gradle metadata only has a variant with shadowed bundling
+        publishBundledOnlyLibrary(bundlings)
         settingsFile << """
             gradle.beforeProject { p ->
-                p.repositories.maven { url = new File("${shadedRepo.absolutePath}") }
+                p.repositories.maven { url = new File(settingsDir, "shaded-repo") }
             }
         """
         file("subproject1/build.gradle") << """
@@ -127,6 +127,11 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
         }
         errorOutputContains 'Detected binary changes'
         file("subproject1/build/reports/binary-compatibility-subproject1.html").text.contains("against 0.9.0")
+
+        where:
+        description                       | bundlings
+        'a shaded runtime'                | ['shadowed']
+        'an embedded and a shaded runtime' | ['embedded', 'shadowed']
     }
 
     def "japiCmp fails instead of comparing against nothing when the configuration cache resolves the baseline before findBaseline"() {
@@ -175,9 +180,8 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
         }
     }
 
-    private File publishShadedOnlyLibrary() {
-        def repo = file("shaded-repo")
-        def dir = new File(repo, "com/example/shaded-only/1.0")
+    private void publishBundledOnlyLibrary(List<String> bundlings) {
+        def dir = file("shaded-repo/com/example/shaded-only/1.0")
         dir.mkdirs()
         def jar = new File(dir, "shaded-only-1.0.jar")
         new java.util.jar.JarOutputStream(new FileOutputStream(jar)).close()
@@ -192,15 +196,12 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
 """
         def bytes = jar.bytes
         def hash = { String algorithm -> java.security.MessageDigest.getInstance(algorithm).digest(bytes).encodeHex().toString() }
-        new File(dir, "shaded-only-1.0.module").text = """{
-  "formatVersion": "1.1",
-  "component": { "group": "com.example", "module": "shaded-only", "version": "1.0" },
-  "variants": [
+        def variants = bundlings.collect { bundling -> """
     {
-      "name": "shadedRuntimeElements",
+      "name": "${bundling}RuntimeElements",
       "attributes": {
         "org.gradle.category": "library",
-        "org.gradle.dependency.bundling": "shadowed",
+        "org.gradle.dependency.bundling": "${bundling}",
         "org.gradle.libraryelements": "jar",
         "org.gradle.usage": "java-runtime"
       },
@@ -215,11 +216,14 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
           "md5": "${hash('MD5')}"
         }
       ]
-    }
+    }""" }.join(",")
+        new File(dir, "shaded-only-1.0.module").text = """{
+  "formatVersion": "1.1",
+  "component": { "group": "com.example", "module": "shaded-only", "version": "1.0" },
+  "variants": [${variants}
   ]
 }
 """
-        repo
     }
 
     private void publishBaselineWithConstructorLaterRemoved(boolean repositoryBeforePlugins = true) {
