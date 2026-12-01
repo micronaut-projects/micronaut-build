@@ -282,9 +282,9 @@ public class MicronautBinaryCompatibilityPlugin implements Plugin<Project> {
 
     /**
      * The JVM ecosystem's bundling compatibility: a consumer that asks for external dependencies also accepts a
-     * component published only with its dependencies embedded or shaded. Not API: Gradle instantiates it.
+     * component published only with its dependencies embedded or shaded. Public since 8.2.7.
      */
-    static class BundlingCompatibilityRule implements AttributeCompatibilityRule<Bundling> {
+    public static class BundlingCompatibilityRule implements AttributeCompatibilityRule<Bundling> {
         @Override
         public void execute(CompatibilityCheckDetails<Bundling> details) {
             Bundling consumer = details.getConsumerValue();
