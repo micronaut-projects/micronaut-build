@@ -165,7 +165,9 @@ public class MicronautBinaryCompatibilityPlugin implements Plugin<Project> {
      */
     private static Configuration createDetachedConfigurationWithWorkaroundGradleResolutionError(Project project) {
         var detachedResolver = ((ProjectInternal) project).newDetachedResolver();
-        project.getRepositories().forEach(r ->
+        // all, not forEach: a build may declare repositories after applying the plugin, and the baseline's own
+        // dependencies can live there
+        project.getRepositories().all(r ->
             detachedResolver.getRepositories().add(r)
         );
         Configuration configuration = detachedResolver.getConfigurations().detachedConfiguration();
@@ -196,7 +198,7 @@ public class MicronautBinaryCompatibilityPlugin implements Plugin<Project> {
 
     private static Configuration createVersionCatalogResolutionConfiguration(Project project) {
         var detachedResolver = ((ProjectInternal) project).newDetachedResolver();
-        project.getRepositories().forEach(r ->
+        project.getRepositories().all(r ->
             detachedResolver.getRepositories().add(r)
         );
         Configuration configuration = detachedResolver.getConfigurations().detachedConfiguration();
