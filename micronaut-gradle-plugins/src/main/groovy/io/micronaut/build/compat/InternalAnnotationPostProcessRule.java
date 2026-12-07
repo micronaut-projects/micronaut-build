@@ -20,6 +20,7 @@ import me.champeau.gradle.japicmp.report.Severity;
 import me.champeau.gradle.japicmp.report.Violation;
 import me.champeau.gradle.japicmp.report.ViolationCheckContextWithViolations;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -28,8 +29,14 @@ import java.util.stream.Collectors;
 public class InternalAnnotationPostProcessRule implements PostProcessViolationsRule {
     @Override
     public void execute(ViolationCheckContextWithViolations context) {
-        Set<String> internalTypes = context.getUserData(InternalAnnotationCollectorRule.INTERNAL_TYPES);
-        if (internalTypes != null) {
+        Set<String> internalTypes = new HashSet<>();
+        for (String key : List.of(InternalAnnotationCollectorRule.INTERNAL_TYPES, InternalAnnotationCollectorRule.GENERATED_TYPES)) {
+            Set<String> types = context.getUserData(key);
+            if (types != null) {
+                internalTypes.addAll(types);
+            }
+        }
+        if (!internalTypes.isEmpty()) {
             Set<String> toBeSuppressed = context.getViolations().keySet().stream().filter(internalTypes::contains).collect(Collectors.toSet());
             Set<Map.Entry<String, List<Violation>>> entries = context.getViolations().entrySet();
             for (Map.Entry<String, List<Violation>> entry : entries) {

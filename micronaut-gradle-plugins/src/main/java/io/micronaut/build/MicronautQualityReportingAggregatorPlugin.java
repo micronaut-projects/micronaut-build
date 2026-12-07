@@ -25,6 +25,11 @@ public class MicronautQualityReportingAggregatorPlugin implements Plugin<Project
     public static final String COVERAGE_REPORT_TASK_NAME = "testCodeCoverageReport";
     private static final String MULTICRITERIA = "sonar.issue.ignore.multicriteria";
     private static final String TEST_ISSUES_CRITERION = "micronautTestSources";
+    private static final String EXCLUSIONS = "sonar.exclusions";
+    /**
+     * Optional exclusion for the CI tooling synced from micronaut-project-template.
+     */
+    private static final String SYNCED_CI_TOOLING = ".github/**";
 
     @Override
     public void apply(final Project rootProject) {
@@ -42,6 +47,9 @@ public class MicronautQualityReportingAggregatorPlugin implements Plugin<Project
             rootProject.getPluginManager().apply(SonarQubePlugin.class);
             SonarExtension sonarQubeExtension = rootProject.getExtensions().findByType(SonarExtension.class);
             if (sonarQubeExtension != null) {
+                boolean excludeCiTooling = rootProject.getProviders()
+                    .gradleProperty("micronaut.sonar.excludeSyncedCiTooling")
+                    .map(Boolean::parseBoolean).getOrElse(false);
                 sonarQubeExtension.properties(p -> {
                     String githubSlug = rootProject.getProviders().gradleProperty("githubSlug").getOrNull();
                     if (githubSlug != null) {
@@ -65,7 +73,12 @@ public class MicronautQualityReportingAggregatorPlugin implements Plugin<Project
                     SonarExtension sonar = project.getExtensions().findByType(SonarExtension.class);
                     if (sonar != null) {
                         boolean root = project == rootProject;
-                        sonar.properties(p -> ignoreIssuesInTestSources(p, root));
+                        sonar.properties(p -> {
+                            ignoreIssuesInTestSources(p, root);
+                            if (root && excludeCiTooling) {
+                                excludeSyncedCiTooling(p);
+                            }
+                        });
                     }
                 }));
                 rootProject.getTasks().withType(SonarTask.class).configureEach(t -> t.dependsOn(COVERAGE_REPORT_TASK_NAME));
@@ -98,6 +111,24 @@ public class MicronautQualityReportingAggregatorPlugin implements Plugin<Project
         p.property(MULTICRITERIA, String.join(",", criteria));
         p.property(MULTICRITERIA + "." + TEST_ISSUES_CRITERION + ".ruleKey", "*");
         p.property(MULTICRITERIA + "." + TEST_ISSUES_CRITERION + ".resourceKey", "**/src/test/**");
+    }
+
+    /**
+     * Adds CI tooling to scanner exclusions only after explicit opt-in. Scanner-side
+     * values override SonarQube UI settings, so the property must stay untouched by default.
+     *
+     * @param p the Sonar properties of the root project
+     */
+    private static void excludeSyncedCiTooling(SonarProperties p) {
+        Set<String> exclusions = new LinkedHashSet<>();
+        Object declared = p.getProperties().get(EXCLUSIONS);
+        if (declared instanceof Iterable<?> iterable) {
+            iterable.forEach(exclusion -> addCriteria(exclusions, exclusion));
+        } else {
+            addCriteria(exclusions, declared);
+        }
+        exclusions.add(SYNCED_CI_TOOLING);
+        p.property(EXCLUSIONS, String.join(",", exclusions));
     }
 
     private static void addCriteria(Set<String> criteria, Object declared) {
