@@ -28,18 +28,14 @@ Then apply the individual plugins as needed.
 
 ### Catalog imports and BOMs
 
-Configure the platform version in `gradle/libs.versions.toml`:
+Set the platform version in `gradle/libs.versions.toml`:
 
 ```toml
 [versions]
 micronaut-platform = "5.2.5"
-# Optional overrides for the standard catalogs:
-# micronaut = "5.2.22"
-# micronaut-test = "5.1.1"
-# micronaut-logging = "2.1.0"
 ```
 
-Then import catalogs in `settings.gradle(.kts)`:
+Import catalogs in `settings.gradle(.kts)`:
 
 ```groovy
 import io.micronaut.build.MicronautBom
@@ -51,42 +47,15 @@ micronautBuild {
 }
 ```
 
-The configured platform is applied automatically; no platform library alias or
-catalog import is required. It can also be selected with the
-`micronautPlatformVersion` Gradle property. No platform version is bundled into
-the plugin, so the consuming project controls platform upgrades.
+Enum imports apply their BOM by default; `false` imports aliases only. The
+deprecated one-argument string API remains catalog-only; use the enum with
+`false` to preserve that behavior.
 
-For platform catalog aliases only, use
-`importMicronautCatalogFromGAV("io.micronaut.platform:micronaut-platform:5.2.5")`.
-This exposes `mnPlatform` without requiring a platform selector or activating
-the imported BOM. Any configured platform still controls automatic dependency
-management independently, even if the imported catalog uses a different version.
+Versions are matched by Maven coordinates: **local declaration → platform
+catalog → core catalog**. Version references and rich versions are preserved.
+Local BOM declarations are optional; missing versions require an explicit override.
 
-Enum imports apply their BOM by default; pass `false` for catalog-only access.
-The deprecated one-argument string overload remains catalog-only. To migrate
-`importMicronautCatalog("micronaut-sql")` without changing that behavior, use
-`importMicronautCatalog(MicronautBom.SQL, false)`. Removing `false` explicitly opts
-into applying the module BOM and can change resolved versions. The two-argument
-string overload continues to honor its boolean argument. Configured platform
-application is independent of these overload defaults.
-
-BOMs supply version constraints; they do not add missing library dependencies.
-
-### Version selection
-
-For named imports, the enum supplies Maven coordinates, so no local BOM library
-declaration is required. Versions are selected in this order:
-
-1. A local library version matching the BOM's group and artifact, including
-   existing version-reference and rich-version handling.
-2. The BOM version in the configured platform catalog.
-3. The BOM version in the core catalog.
-
-Lookup matches Maven coordinates rather than catalog alias names. If no version
-is found, the import fails and requests an explicit local version. The selected
-version is used for both the catalog and its included BOM.
-
-The no-argument import selects the standard catalogs using these selectors:
+The no-argument import uses these overrides, in order: local key → Gradle property → platform.
 
 | Catalog | Local `[versions]` key | Gradle property |
 | --- | --- | --- |
@@ -94,46 +63,23 @@ The no-argument import selects the standard catalogs using these selectors:
 | `mnTest` | `micronaut-test` | `micronautTestVersion` |
 | `mnLogging` | `micronaut-logging` | `micronautLoggingVersion` |
 
-Each uses its local key first, then its Gradle property, then the configured
-platform. Without a platform, core requires an explicit version; test and logging
-retain their built-in defaults. A configured platform missing a required entry
-fails unless an explicit override is supplied. Existing manually declared
-`mnTest` and `mnLogging` catalogs are preserved. Their version selectors choose
-catalogs and do not independently enforce test/logging BOM versions.
+Without a platform, core requires an explicit version; test and logging retain
+built-in defaults. Predeclared `mnTest` and `mnLogging` catalogs are preserved.
+Use the no-argument import for `mn`; `MicronautBom.CORE` creates `mnCore`.
 
-Core platform fallback is initialized during `settingsEvaluated`, before project
-configuration. `getMicronautVersion()` reads the stored value without resolving
-catalogs or changing repositories. Catalog imports can look up versions earlier
-when needed.
+The platform can also be selected through `micronautPlatformVersion`. It applies
+automatically to local JVM classpaths and is excluded from published metadata.
+Module BOMs use normal `platform()` dependencies and may appear in publications.
+BOMs supply version constraints, not library dependencies or forced downgrades.
 
-Enum imports retain accessor names such as `mnReactor`, `mnSql`, and `mnSerde`;
-`MicronautBom.TEST_RESOURCES` creates `mnTestResources`. Use the no-argument call
-for the standard `mn` catalog: `MicronautBom.CORE` creates `mnCore`. The enum lists
-known Micronaut BOMs; inferred versions depend on the selected platform/core.
-Third-party BOMs generally do not publish compatible version catalogs.
+Management also works for plain Java projects without applying extra plugins.
+`micronautBuild.enableBom = false` disables it when the extension exists;
+otherwise it defaults to enabled.
 
-### Dependency management
-
-The configured platform supplies versions only to local compile, runtime, test,
-and annotation-processor classpaths. It is not added to published variants or
-POM imports, so consumers do not inherit the platform used to build a module.
-
-Included module BOMs feed implementation, test, and annotation-processor classpaths
-through `globalBoms` or the application's `micronautBoms` bucket. Plain Java
-projects receive the required wiring without applying Micronaut project plugins
-or creating a `micronautBuild` extension. When the extension exists,
-`micronautBuild.enableBom = false` disables this management, including when a
-module plugin adds it after Java. Without the extension, management defaults to
-enabled. Manually declared BOM dependencies remain under the project's control.
-
-All BOMs use normal `platform()` dependencies, without automatic enforcement.
-A local override selects the catalog and requested BOM version; it does not
-force dependency versions or guarantee a downgrade over competing requests.
-Gradle's normal conflict resolution applies to both local and published module
-BOM dependencies. Overlapping BOMs must be compatible, including their imported
-BOM constraints.
-
-Verify dependency graphs, compilation, and publications when adopting this management.
+For platform aliases only, use
+`importMicronautCatalogFromGAV("io.micronaut.platform:micronaut-platform:5.2.5")`
+to expose `mnPlatform`. This does not apply that BOM; any configured platform
+still applies independently.
 
 ## Available plugins
 
