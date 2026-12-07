@@ -101,7 +101,6 @@ class QualityReportingPluginFunctionalTest extends AbstractFunctionalTest {
 
         then:
         outputContains 'SONAR sonar.issue.ignore.multicriteria=micronautTestSources'
-        outputContains 'SONAR sonar.exclusions=.github/**'
         outputContains 'SONAR sonar.issue.ignore.multicriteria.micronautTestSources.ruleKey=*'
         outputContains 'SONAR sonar.issue.ignore.multicriteria.micronautTestSources.resourceKey=**/src/test/**'
         def subproject1 = file("subproject1").canonicalFile
@@ -137,23 +136,39 @@ class QualityReportingPluginFunctionalTest extends AbstractFunctionalTest {
         outputContains 'SONAR sonar.issue.ignore.multicriteria.micronautTestSources.resourceKey=**/src/test/**'
     }
 
-    void "the synced CI tooling is excluded from analysis, besides the exclusions a project declares"() {
+    void "CI tooling exclusion requires opt-in #optIn with scanner exclusions #declared"() {
         given:
         withSample("test-micronaut-module")
         withSonarPropertiesTask()
-        buildFile << """
-            sonar {
-                properties {
-                    property "sonar.exclusions", "**/example/**"
+        if (optIn != null) {
+            gradlePropertiesFile << "\nmicronaut.sonar.excludeSyncedCiTooling=$optIn\n"
+        }
+        if (declared != null) {
+            buildFile << """
+                sonar {
+                    properties {
+                        property "sonar.exclusions", "$declared"
+                    }
                 }
-            }
-        """
+            """
+        }
 
         when:
         run 'printSonarProperties'
 
         then:
-        outputContains 'SONAR sonar.exclusions=**/example/**,.github/**'
+        // An absent scanner property lets Sonar inherit the project's UI exclusions.
+        def exclusions = result.output.readLines().findAll { it.startsWith('SONAR sonar.exclusions=') }
+        exclusions == (expected == null ? [] : ['SONAR sonar.exclusions=' + expected])
+
+        where:
+        optIn | declared         | expected
+        null  | null             | null
+        false | null             | null
+        true  | null             | '.github/**'
+        null  | '**/example/**'   | '**/example/**'
+        false | '**/example/**'   | '**/example/**'
+        true  | '**/example/**'   | '**/example/**,.github/**'
     }
 
     void "a subproject that declares its own criteria keeps the test sources criterion"() {
