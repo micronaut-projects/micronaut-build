@@ -6,7 +6,7 @@ enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 rootProject.name = "micronaut-build"
 
 develocity {
-    server = "https://ge.micronaut.io"
+    server = "https://develocity.micronaut.io"
     buildScan {
         publishing {
             onlyIf { context -> context.isAuthenticated }
