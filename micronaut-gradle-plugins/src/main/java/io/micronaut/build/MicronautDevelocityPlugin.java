@@ -141,7 +141,7 @@ public class MicronautDevelocityPlugin implements Plugin<Settings> {
                                                boolean isCI,
                                                boolean publishScanOnDemand,
                                                boolean buildScanExplicit) {
-        config.getServer().convention("https://ge.micronaut.io");
+        config.getServer().convention("https://develocity.micronaut.io");
         config.buildScan(buildScan -> {
             buildScan.getPublishing().onlyIf(context -> {
                 if (publishScanOnDemand) {
