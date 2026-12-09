@@ -136,6 +136,41 @@ class QualityReportingPluginFunctionalTest extends AbstractFunctionalTest {
         outputContains 'SONAR sonar.issue.ignore.multicriteria.micronautTestSources.resourceKey=**/src/test/**'
     }
 
+    void "CI tooling exclusion requires opt-in #optIn with scanner exclusions #declared"() {
+        given:
+        withSample("test-micronaut-module")
+        withSonarPropertiesTask()
+        if (optIn != null) {
+            gradlePropertiesFile << "\nmicronaut.sonar.excludeSyncedCiTooling=$optIn\n"
+        }
+        if (declared != null) {
+            buildFile << """
+                sonar {
+                    properties {
+                        property "sonar.exclusions", "$declared"
+                    }
+                }
+            """
+        }
+
+        when:
+        run 'printSonarProperties'
+
+        then:
+        // An absent scanner property lets Sonar inherit the project's UI exclusions.
+        def exclusions = result.output.readLines().findAll { it.startsWith('SONAR sonar.exclusions=') }
+        exclusions == (expected == null ? [] : ['SONAR sonar.exclusions=' + expected])
+
+        where:
+        optIn | declared         | expected
+        null  | null             | null
+        false | null             | null
+        true  | null             | '.github/**'
+        null  | '**/example/**'   | '**/example/**'
+        false | '**/example/**'   | '**/example/**'
+        true  | '**/example/**'   | '**/example/**,.github/**'
+    }
+
     void "a subproject that declares its own criteria keeps the test sources criterion"() {
         given:
         withSample("test-micronaut-module")
@@ -191,7 +226,7 @@ class QualityReportingPluginFunctionalTest extends AbstractFunctionalTest {
             tasks.register("printSonarProperties") {
                 def sonarProperties = tasks.named("sonar").flatMap { it.properties }
                 doLast {
-                    sonarProperties.get().findAll { k, v -> k.contains("sonar.issue.ignore") || k.endsWith("sonar.sources") || k.endsWith("sonar.tests") }
+                    sonarProperties.get().findAll { k, v -> k.contains("sonar.issue.ignore") || k.endsWith("sonar.exclusions") || k.endsWith("sonar.sources") || k.endsWith("sonar.tests") }
                         .sort()
                         .each { k, v -> println "SONAR \${k}=\${v}" }
                 }

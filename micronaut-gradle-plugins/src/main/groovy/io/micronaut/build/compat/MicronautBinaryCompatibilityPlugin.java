@@ -26,7 +26,11 @@ import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
 import org.gradle.api.artifacts.Configuration;
+import org.gradle.api.attributes.AttributeCompatibilityRule;
+import org.gradle.api.attributes.AttributeDisambiguationRule;
 import org.gradle.api.attributes.Bundling;
+import org.gradle.api.attributes.CompatibilityCheckDetails;
+import org.gradle.api.attributes.MultipleCandidatesDetails;
 import org.gradle.api.attributes.Usage;
 import org.gradle.api.attributes.Category;
 import org.gradle.api.attributes.LibraryElements;
@@ -114,6 +118,12 @@ public class MicronautBinaryCompatibilityPlugin implements Plugin<Project> {
                     }
                     Task effectiveJar = jar;
                     japicmpTask.configure(task -> {
+                        // Later afterEvaluate callbacks can still configure a baseline. Defer the check,
+                        // using a provider so the cached predicate does not retain task-model access.
+                        Provider<Boolean> shouldCompare = providers.provider(() ->
+                            baselineTask.get().getEnabled() || binaryCompatibility.getBaselineVersion().isPresent()
+                        );
+                        task.onlyIf("findBaseline is enabled or a baseline version is set", t -> shouldCompare.get());
                         File changesFile = binaryCompatibility.getAcceptedRegressionsFile().get().getAsFile();
                         String changes = "";
                         if (changesFile.exists()) {
@@ -161,10 +171,15 @@ public class MicronautBinaryCompatibilityPlugin implements Plugin<Project> {
      */
     private static Configuration createDetachedConfigurationWithWorkaroundGradleResolutionError(Project project) {
         var detachedResolver = ((ProjectInternal) project).newDetachedResolver();
-        project.getRepositories().forEach(r ->
-            detachedResolver.getRepositories().add(r)
-        );
+        // the detached resolver has its own attributes schema, without the JVM ecosystem's rules: like a Java
+        // project, accept a dependency that only publishes a shaded or embedded runtime (such as the Gradle
+        // Tooling API) when an external one is requested
+        detachedResolver.getDependencies().getAttributesSchema().attribute(Bundling.BUNDLING_ATTRIBUTE, bundling -> {
+            bundling.getCompatibilityRules().add(BundlingCompatibilityRule.class);
+            bundling.getDisambiguationRules().add(BundlingDisambiguationRule.class);
+        });
         Configuration configuration = detachedResolver.getConfigurations().detachedConfiguration();
+        copyRepositoriesBeforeResolution(project, detachedResolver, configuration);
         configuration.setCanBeConsumed(false);
         configuration.setCanBeResolved(true);
         configuration.getAttributes().attribute(
@@ -190,12 +205,23 @@ public class MicronautBinaryCompatibilityPlugin implements Plugin<Project> {
         return configuration;
     }
 
+    /**
+     * Gives the detached resolver the project's repositories right before the configuration resolves: a build may
+     * declare, remove or replace repositories after applying the plugin, even in an {@code afterEvaluate} callback,
+     * and the baseline's own dependencies can live there. Copied in order, so they are searched as the project's are.
+     */
+    private static void copyRepositoriesBeforeResolution(Project project, ProjectInternal.DetachedResolver detachedResolver,
+                                                         Configuration configuration) {
+        configuration.getIncoming().beforeResolve(dependencies -> {
+            detachedResolver.getRepositories().clear();
+            detachedResolver.getRepositories().addAll(project.getRepositories());
+        });
+    }
+
     private static Configuration createVersionCatalogResolutionConfiguration(Project project) {
         var detachedResolver = ((ProjectInternal) project).newDetachedResolver();
-        project.getRepositories().forEach(r ->
-            detachedResolver.getRepositories().add(r)
-        );
         Configuration configuration = detachedResolver.getConfigurations().detachedConfiguration();
+        copyRepositoriesBeforeResolution(project, detachedResolver, configuration);
         configuration.setCanBeConsumed(false);
         configuration.setCanBeResolved(true);
         configuration.getAttributes().attribute(
@@ -254,5 +280,44 @@ public class MicronautBinaryCompatibilityPlugin implements Plugin<Project> {
             return name;
         }
         return "micronaut-" + name;
+    }
+
+    /**
+     * The JVM ecosystem's bundling compatibility: a consumer that asks for external dependencies also accepts a
+     * component published only with its dependencies embedded or shaded. Public since 8.2.7.
+     */
+    public static class BundlingCompatibilityRule implements AttributeCompatibilityRule<Bundling> {
+        @Override
+        public void execute(CompatibilityCheckDetails<Bundling> details) {
+            Bundling consumer = details.getConsumerValue();
+            Bundling producer = details.getProducerValue();
+            if (consumer != null && producer != null && Bundling.EXTERNAL.equals(consumer.getName())
+                && (Bundling.EMBEDDED.equals(producer.getName()) || Bundling.SHADOWED.equals(producer.getName()))) {
+                details.compatible();
+            }
+        }
+    }
+
+    /**
+     * The JVM ecosystem's bundling preference when several variants are compatible: the requested bundling,
+     * then external, then embedded, so a component published both embedded and shaded is not ambiguous.
+     * Not API: Gradle instantiates it.
+     */
+    static class BundlingDisambiguationRule implements AttributeDisambiguationRule<Bundling> {
+        @Override
+        public void execute(MultipleCandidatesDetails<Bundling> details) {
+            Bundling consumer = details.getConsumerValue();
+            for (String preferred : new String[] {consumer == null ? null : consumer.getName(), Bundling.EXTERNAL, Bundling.EMBEDDED}) {
+                if (preferred == null) {
+                    continue;
+                }
+                for (Bundling candidate : details.getCandidateValues()) {
+                    if (preferred.equals(candidate.getName())) {
+                        details.closestMatch(candidate);
+                        return;
+                    }
+                }
+            }
+        }
     }
 }
