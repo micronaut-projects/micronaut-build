@@ -344,6 +344,7 @@ public abstract class MicronautBuildSettingsExtension {
     public void addSnapshotRepository() {
         var repositories = settings.getDependencyResolutionManagement().getRepositories();
         snapshotRepositories.add(repositories.maven(repo -> repo.setUrl("https://central.sonatype.com/repository/maven-snapshots/")));
+        configureDependencyRepositories();
     }
 
     boolean isSnapshotRepository(ArtifactRepository repository) {

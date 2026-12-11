@@ -362,19 +362,48 @@ class PluginDefaultsFunctionalTest extends AbstractFunctionalTest {
         customRepository << [false, true]
     }
 
+    void "standalone Develocity resolves a release dependency when snapshots are enabled"() {
+        given:
+        gradlePropertiesFile << 'mavenCentralMirrorUrl=mirror-repo\ndevelocity.enabled=false\n'
+        writeMavenLibrary('mirror-repo', 'release-library')
+        settingsFile << '''
+            plugins {
+                id 'io.micronaut.build.internal.develocity'
+            }
+            rootProject.name = 'standalone-develocity-snapshots'
+            micronautBuild.addSnapshotRepository()
+            gradle.settingsEvaluated {
+                def repositories = dependencyResolutionManagement.repositories
+                assert repositories*.url == [
+                    uri('https://central.sonatype.com/repository/maven-snapshots/'),
+                    uri('mirror-repo'),
+                    uri('https://repo.maven.apache.org/maven2/')
+                ]
+                repositories.first().url = uri('snapshot-repo')
+            }
+        '''
+        buildFile << '''
+            plugins {
+                id 'java'
+            }
+            dependencies {
+                implementation 'com.example:release-library:1.0'
+            }
+            tasks.register('resolveDependencies') {
+                doLast {
+                    assert configurations.runtimeClasspath.singleFile.name == 'release-library-1.0.jar'
+                }
+            }
+        '''
+
+        expect:
+        run 'resolveDependencies'
+    }
+
     void "project repositories replace the shared defaults"() {
         given:
         gradlePropertiesFile << "mavenCentralMirrorUrl=mirror-repo\n"
-        def artifact = 'private-repo/com/example/private-library/1.0/private-library-1.0'
-        file("${artifact}.pom").text = '''
-            <project>
-                <modelVersion>4.0.0</modelVersion>
-                <groupId>com.example</groupId>
-                <artifactId>private-library</artifactId>
-                <version>1.0</version>
-            </project>
-        '''
-        new JarOutputStream(file("${artifact}.jar").newOutputStream()).close()
+        writeMavenLibrary('private-repo', 'private-library')
 
         settingsFile << """
             plugins {
@@ -412,6 +441,19 @@ class PluginDefaultsFunctionalTest extends AbstractFunctionalTest {
 
         expect:
         run 'resolveDependencies'
+    }
+
+    private void writeMavenLibrary(String repository, String artifactId) {
+        def artifact = "${repository}/com/example/${artifactId}/1.0/${artifactId}-1.0"
+        file("${artifact}.pom").text = """
+            <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>com.example</groupId>
+                <artifactId>${artifactId}</artifactId>
+                <version>1.0</version>
+            </project>
+        """
+        new JarOutputStream(file("${artifact}.jar").newOutputStream()).close()
     }
 
     private void writeIncludedBuild(String name) {
