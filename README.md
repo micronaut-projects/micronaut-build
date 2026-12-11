@@ -36,8 +36,9 @@ directly and warns about rate limits.
 Keep `pluginManagement.repositories` for plugin downloads. Add custom dependency
 repositories under `dependencyResolutionManagement.repositories` in
 `settings.gradle(.kts)`. Gradle's default `PREFER_PROJECT` mode gives project
-repository declarations precedence over the shared list. Micronaut projects
-with their own repositories still get the mirror and Maven Central as fallbacks.
+repository declarations precedence over the shared list. With the shared
+settings plugin applied, Micronaut projects with their own repositories still
+get the mirror and Maven Central as fallbacks.
 
 ## Available plugins
 
@@ -56,6 +57,8 @@ with their own repositories still get the mirror and Maven Central as fallbacks.
     * Configures a Micronaut AOT module project.
 * `io.micronaut.build.internal.base`
     * Applies the common Micronaut build extension.
+    * Apply `io.micronaut.build.shared.settings` for automatic dependency repositories,
+      or declare the repositories your build needs.
 * `io.micronaut.build.internal.base-module`
     * Configures a base Micronaut module project.
 * `io.micronaut.build.internal.binary-compatibility-check`

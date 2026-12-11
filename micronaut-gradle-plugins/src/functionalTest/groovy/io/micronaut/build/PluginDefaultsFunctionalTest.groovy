@@ -2,6 +2,8 @@ package io.micronaut.build
 
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.jar.JarEntry
+import java.util.jar.JarOutputStream
 
 class PluginDefaultsFunctionalTest extends AbstractFunctionalTest {
 
@@ -278,8 +280,9 @@ class PluginDefaultsFunctionalTest extends AbstractFunctionalTest {
 
     void "project repositories retain Maven Central fallback with shared settings"() {
         given:
-        gradlePropertiesFile << "mavenCentralMirrorUrl=empty-mirror\n"
+        gradlePropertiesFile << "mavenCentralMirrorUrl=mirror-repo\n"
         def artifact = 'private-repo/com/example/private-library/1.0/private-library-1.0'
+        def mirrorArtifact = artifact.replace('private-repo/', 'mirror-repo/')
         file("${artifact}.pom").text = '''
             <project>
                 <modelVersion>4.0.0</modelVersion>
@@ -288,7 +291,12 @@ class PluginDefaultsFunctionalTest extends AbstractFunctionalTest {
                 <version>1.0</version>
             </project>
         '''
-        new java.util.jar.JarOutputStream(file("${artifact}.jar").newOutputStream()).close()
+        new JarOutputStream(file("${artifact}.jar").newOutputStream()).close()
+        file("${mirrorArtifact}.pom").text = file("${artifact}.pom").text
+        new JarOutputStream(file("${mirrorArtifact}.jar").newOutputStream()).withCloseable { jar ->
+            jar.putNextEntry(new JarEntry('from-mirror'))
+            jar.closeEntry()
+        }
 
         settingsFile << """
             plugins {
@@ -304,6 +312,10 @@ class PluginDefaultsFunctionalTest extends AbstractFunctionalTest {
 
             repositories {
                 maven {
+                    name = 'FirstProjectRepository'
+                    url = uri('first-project-repo')
+                }
+                maven {
                     name = 'Private'
                     url = uri('private-repo')
                 }
@@ -316,11 +328,14 @@ class PluginDefaultsFunctionalTest extends AbstractFunctionalTest {
 
             tasks.register('resolveDependencies') {
                 doLast {
-                    assert configurations.runtimeClasspath.files*.name.toSet() ==
+                    def files = configurations.runtimeClasspath.files
+                    assert files*.name.toSet() ==
                         ['private-library-1.0.jar', 'opentest4j-1.3.0.jar'].toSet()
+                    assert files.find { it.name == 'private-library-1.0.jar' }.bytes == file('${artifact}.jar').bytes
                     assert repositories*.url == [
+                        uri('first-project-repo'),
                         uri('private-repo'),
-                        uri('empty-mirror'),
+                        uri('mirror-repo'),
                         uri('https://repo.maven.apache.org/maven2/')
                     ]
                 }

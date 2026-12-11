@@ -27,6 +27,7 @@ import org.gradle.api.initialization.resolve.RepositoriesMode;
 import org.gradle.api.logging.Logging;
 
 import java.net.URI;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 
@@ -49,7 +50,7 @@ public class MicronautBuildSettingsPlugin implements Plugin<Settings> {
             ? DefaultVersions.MAVEN_CENTRAL_MIRROR_URL
             : configuredMirrorUrl;
         var repositories = management.getRepositories();
-        URI resolvedMirrorUrl = mirrorUrl.isBlank() ? null : addMirror(repositories, mirrorUrl).getUrl();
+        URI resolvedMirrorUrl = mirrorUrl.isBlank() ? null : repositories.maven(repository -> configureMirror(repository, mirrorUrl)).getUrl();
         if (resolvedMirrorUrl == null) {
             Logging.getLogger(MicronautBuildSettingsPlugin.class).warn(
                 "No Maven Central mirror is configured. "
@@ -68,31 +69,47 @@ public class MicronautBuildSettingsPlugin implements Plugin<Settings> {
             return;
         }
         var repositories = project.getRepositories();
+        var fallbacks = new ArrayList<MavenArtifactRepository>(2);
         if (!repositories.isEmpty()) {
-            addProjectFallbacks(repositories, shared.mirrorUrl);
+            addProjectFallbacks(repositories, shared.mirrorUrl, fallbacks);
         }
-        repositories.whenObjectAdded(ignored -> {
-            // The first project repository causes Gradle to stop using the settings repositories.
+        repositories.whenObjectAdded(repository -> {
+            if (fallbacks.contains(repository)) {
+                return;
+            }
             if (repositories.size() == 1) {
-                addProjectFallbacks(repositories, shared.mirrorUrl);
+                // The first project repository replaces the settings repository list.
+                fallbacks.clear();
+                addProjectFallbacks(repositories, shared.mirrorUrl, fallbacks);
+                return;
+            }
+            // Move only the repositories this plugin added.
+            for (var fallback : List.copyOf(fallbacks)) {
+                if (repositories.remove(fallback) && !hasMavenRepository(repositories, fallback.getUrl())) {
+                    repositories.addLast(fallback);
+                } else {
+                    fallbacks.remove(fallback);
+                }
             }
         });
     }
 
-    private static void addProjectFallbacks(RepositoryHandler repositories, URI mirrorUrl) {
+    private static void addProjectFallbacks(RepositoryHandler repositories, URI mirrorUrl,
+                                            List<MavenArtifactRepository> fallbacks) {
         if (mirrorUrl != null && !hasMavenRepository(repositories, mirrorUrl)) {
-            addMirror(repositories, mirrorUrl);
+            repositories.maven(repository -> {
+                configureMirror(repository, mirrorUrl);
+                fallbacks.add(repository);
+            });
         }
         if (!hasMavenRepository(repositories, URI.create(RepositoryHandler.MAVEN_CENTRAL_URL))) {
-            repositories.mavenCentral();
+            repositories.mavenCentral(fallbacks::add);
         }
     }
 
-    private static MavenArtifactRepository addMirror(RepositoryHandler repositories, Object mirrorUrl) {
-        return repositories.maven(repository -> {
-            repository.setName("MavenCentralMirror");
-            repository.setUrl(mirrorUrl);
-        });
+    private static void configureMirror(MavenArtifactRepository repository, Object mirrorUrl) {
+        repository.setName("MavenCentralMirror");
+        repository.setUrl(mirrorUrl);
     }
 
     private static boolean hasMavenRepository(RepositoryHandler repositories, URI url) {
@@ -114,4 +131,5 @@ public class MicronautBuildSettingsPlugin implements Plugin<Settings> {
 
     private record SharedRepositories(RepositoriesMode mode, List<ArtifactRepository> repositories, URI mirrorUrl) {
     }
+
 }
