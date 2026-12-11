@@ -66,8 +66,15 @@ tasks.named<Jar>("jar") {
     from(docFilesJar)
 }
 
+val mavenCentralMirrorUrl = providers.gradleProperty("mavenCentralMirrorUrl").orElse("")
+
+tasks.named<Test>("functionalTest") {
+    systemProperty("micronautBuild.test.mavenCentralMirrorUrl", mavenCentralMirrorUrl.get())
+}
+
 micronautBuildPlugin {
     versionsFullyQualifiedClassName = "io.micronaut.build.utils.DefaultVersions"
+    stringConstants.put("MAVEN_CENTRAL_MIRROR_URL", mavenCentralMirrorUrl)
 
     versionsMap.put("bytebuddy", libs.versions.bytebuddy)
     versionsMap.put("objenesis", libs.versions.objenesis)

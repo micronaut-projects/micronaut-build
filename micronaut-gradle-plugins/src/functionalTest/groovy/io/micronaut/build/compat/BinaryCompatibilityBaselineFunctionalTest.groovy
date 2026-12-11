@@ -107,8 +107,10 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
         // like the Gradle Tooling API, whose Gradle metadata only has a variant with shadowed bundling
         publishBundledOnlyLibrary(bundlings)
         settingsFile << """
-            gradle.beforeProject { p ->
-                p.repositories.maven { url = new File(settingsDir, "shaded-repo") }
+            dependencyResolutionManagement {
+                repositories {
+                    maven { url = new File(settingsDir, "shaded-repo") }
+                }
             }
         """
         file("subproject1/build.gradle") << """
@@ -268,7 +270,7 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
 """
     }
 
-    private void publishBaselineWithConstructorLaterRemoved(boolean repositoryBeforePlugins = true) {
+    private void publishBaselineWithConstructorLaterRemoved(boolean repositoryInSettings = true) {
         def dummy = file("subproject1/src/main/java/io/micronaut/subproject1/Dummy1.java")
         def original = dummy.text
         dummy.text = original.replace("public boolean itWorks()", "public Dummy1() {\n  }\n\n  public Dummy1(String removedLater) {\n  }\n\n  public boolean itWorks()")
@@ -277,11 +279,25 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
 
         dummy.text = original
         gradlePropertiesFile.text = gradlePropertiesFile.text.replace("projectVersion=0.9.0", "projectVersion=0.9.1-SNAPSHOT")
-        if (repositoryBeforePlugins) {
+        if (repositoryInSettings) {
             settingsFile << """
-                def baselineRepo = new File(settingsDir, "build/repo")
+                dependencyResolutionManagement {
+                    repositories {
+                        maven { url = new File(settingsDir, "build/repo") }
+                    }
+                }
+            """
+        } else {
+            settingsFile << """
+                dependencyResolutionManagement {
+                    repositoriesMode = RepositoriesMode.PREFER_PROJECT
+                }
+                // These tests exercise projects that explicitly manage their own repositories.
+                def sharedRepositories = dependencyResolutionManagement.repositories.toList()
                 gradle.beforeProject { p ->
-                    p.repositories.maven { url = baselineRepo }
+                    if (p.path == ':subproject1') {
+                        p.repositories.addAll(sharedRepositories)
+                    }
                 }
             """
         }

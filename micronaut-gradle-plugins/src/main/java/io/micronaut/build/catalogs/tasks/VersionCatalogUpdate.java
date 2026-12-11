@@ -15,6 +15,7 @@
  */
 package io.micronaut.build.catalogs.tasks;
 
+import io.micronaut.build.MicronautBuildSettingsPlugin;
 import io.micronaut.build.catalogs.internal.LenientVersionCatalogParser;
 import io.micronaut.build.catalogs.internal.Library;
 import io.micronaut.build.catalogs.internal.RichVersion;
@@ -104,7 +105,7 @@ public abstract class VersionCatalogUpdate extends DefaultTask {
 
     public VersionCatalogUpdate() {
         getRepositoryBaseUris().convention(
-            getProject().getRepositories().stream()
+            MicronautBuildSettingsPlugin.effectiveRepositories(getProject()).stream()
                 .filter(MavenArtifactRepository.class::isInstance)
                 .map(MavenArtifactRepository.class::cast)
                 .map(MavenArtifactRepository::getUrl)

@@ -116,6 +116,7 @@ val generateVersions = tasks.register<VersionsWriterTask>("generateVersions") {
     className = pluginExtension.versionsFullyQualifiedClassName
     outputDirectory = layout.buildDirectory.dir("generated/versions")
     versions = pluginExtension.versionsMap
+    stringConstants.set(pluginExtension.stringConstants.orElse(emptyMap()))
 }
 
 sourceSets {

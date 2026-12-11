@@ -190,11 +190,11 @@ abstract class Base {
 
         dummy.text = original
         gradlePropertiesFile.text = gradlePropertiesFile.text.replace("projectVersion=0.9.0", "projectVersion=0.9.1-SNAPSHOT")
-        // the baseline resolver copies the project repositories when the plugin is applied
         settingsFile << """
-            def baselineRepo = new File(settingsDir, "build/repo")
-            gradle.beforeProject { p ->
-                p.repositories.maven { url = baselineRepo }
+            dependencyResolutionManagement {
+                repositories {
+                    maven { url = new File(settingsDir, "build/repo") }
+                }
             }
         """
         file("subproject1/build.gradle") << """

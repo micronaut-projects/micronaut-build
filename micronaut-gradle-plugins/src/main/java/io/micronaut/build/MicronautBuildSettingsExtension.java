@@ -23,10 +23,7 @@ import io.micronaut.build.utils.DefaultVersions;
 import io.micronaut.build.utils.IncludedBuildSupport;
 import me.champeau.gradle.igp.GitIncludeExtension;
 import org.apache.commons.lang3.StringUtils;
-import org.gradle.api.artifacts.dsl.RepositoryHandler;
 import org.gradle.api.initialization.Settings;
-import org.gradle.api.initialization.resolve.DependencyResolutionManagement;
-import org.gradle.api.initialization.resolve.RepositoriesMode;
 import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.provider.Provider;
@@ -46,7 +43,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
 import static io.micronaut.build.BomSupport.coreBomArtifactId;
@@ -103,7 +99,6 @@ public abstract class MicronautBuildSettingsExtension {
     @Inject
     protected abstract ExecOperations getExecOperations();
 
-    private final AtomicBoolean repositoriesAdded = new AtomicBoolean();
     private final Settings settings;
     private final String micronautVersion;
     private final String micronautTestVersion;
@@ -214,12 +209,10 @@ public abstract class MicronautBuildSettingsExtension {
     /**
      * Exposes the Micronaut version catalog so that
      * it can be used in modules using type safe accessors.
-     * Importing the catalog will implicitly add the shared repositories.
      */
     public void importMicronautCatalog() {
         if (micronautVersion != null) {
             settings.dependencyResolutionManagement(mgmt -> {
-                configureRepositories(mgmt);
                 String artifactId = coreBomArtifactId(micronautVersion);
                 mgmt.getVersionCatalogs().create("mn", catalog -> catalog.from("io.micronaut:" + artifactId + ":" + micronautVersion));
             });
@@ -227,7 +220,6 @@ public abstract class MicronautBuildSettingsExtension {
         if (micronautTestVersion != null) {
             settings.getGradle().settingsEvaluated(unused -> {
                 settings.dependencyResolutionManagement(mgmt -> {
-                    configureRepositories(mgmt);
                     if (mgmt.getVersionCatalogs().findByName("mnTest") == null) {
                         mgmt.getVersionCatalogs().create("mnTest", catalog -> catalog.from("io.micronaut.test:micronaut-test-bom:" + micronautTestVersion));
                     } else {
@@ -239,7 +231,6 @@ public abstract class MicronautBuildSettingsExtension {
         if (micronautLoggingVersion != null) {
             settings.getGradle().settingsEvaluated(unused -> {
                 settings.dependencyResolutionManagement(mgmt -> {
-                    configureRepositories(mgmt);
                     if (mgmt.getVersionCatalogs().findByName("mnLogging") == null) {
                         mgmt.getVersionCatalogs().create("mnLogging", catalog -> catalog.from("io.micronaut.logging:micronaut-logging-bom:" + micronautLoggingVersion));
                     } else {
@@ -250,24 +241,15 @@ public abstract class MicronautBuildSettingsExtension {
         }
     }
 
-    private void configureRepositories(DependencyResolutionManagement mgmt) {
-        if (repositoriesAdded.compareAndSet(false, true)) {
-            mgmt.getRepositoriesMode().set(RepositoriesMode.PREFER_PROJECT);
-            mgmt.repositories(RepositoryHandler::mavenCentral);
-        }
-    }
-
     /**
      * Exposes a Micronaut version catalog so that
      * it can be used in modules using type safe accessors.
-     * Importing the catalog will implicitly add the shared repositories.
      * The name of the catalog is derived from the artifact id in the GAV
      * coordinates. For example, if the artifact id is "micronaut-aws-bom",
      * then the derived catalog name will be "mnAws".
      */
     public void importMicronautCatalogFromGAV(String gavCoordinates) {
         settings.dependencyResolutionManagement(mgmt -> {
-            configureRepositories(mgmt);
             List<String> parts = Arrays.asList(gavCoordinates.split(":"));
             String groupId = parts.get(0);
             String artifactId = parts.get(1);
@@ -300,14 +282,12 @@ public abstract class MicronautBuildSettingsExtension {
     /**
      * Exposes a Micronaut version catalog so that
      * it can be used in modules using type safe accessors.
-     * Importing the catalog will implicitly add the shared repositories.
      * The name of the catalog is derived from the artifact id in the GAV
      * coordinates. For example, if the artifact id is "micronaut-aws-bom",
      * then the derived catalog name will be "mnAws".
      */
     public void importMicronautCatalog(String alias) {
         settings.dependencyResolutionManagement(mgmt -> {
-            configureRepositories(mgmt);
             String gavCoordinates = versionCatalogTomlModel.getLibrariesTable()
                 .stream()
                 .filter(lib -> lib.getAlias().equals(alias))
@@ -354,7 +334,6 @@ public abstract class MicronautBuildSettingsExtension {
      */
     public void addSnapshotRepository() {
         settings.dependencyResolutionManagement(mgmt -> {
-            configureRepositories(mgmt);
             mgmt.repositories(repos -> repos.maven(repo -> repo.setUrl("https://central.sonatype.com/repository/maven-snapshots/")));
         });
     }

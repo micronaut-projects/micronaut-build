@@ -4,10 +4,6 @@ plugins {
 
 group = 'io.micronaut.dummy'
 
-repositories {
-	mavenCentral()
-}
-
 micronautBuild {
 	aot {
 		version = "2.9.0"

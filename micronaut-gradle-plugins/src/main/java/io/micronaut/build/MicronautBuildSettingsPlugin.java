@@ -15,19 +15,67 @@
  */
 package io.micronaut.build;
 
+import io.micronaut.build.utils.DefaultVersions;
 import me.champeau.gradle.igp.IncludeGitPlugin;
 import org.gradle.api.Plugin;
+import org.gradle.api.Project;
+import org.gradle.api.artifacts.repositories.ArtifactRepository;
 import org.gradle.api.initialization.Settings;
+import org.gradle.api.initialization.resolve.RepositoriesMode;
+import org.gradle.api.logging.Logging;
+
+import java.util.Collection;
+import java.util.List;
 
 /**
- * This plugin declares the Micronaut Build Settings extension.
+ * Configures the shared dependency repositories and declares the Micronaut Build Settings extension.
  */
 public class MicronautBuildSettingsPlugin implements Plugin<Settings> {
 
     @Override
     public void apply(Settings settings) {
+        configureDependencyRepositories(settings);
         settings.getPluginManager().apply(IncludeGitPlugin.class);
         settings.getExtensions().create("micronautBuild", MicronautBuildSettingsExtension.class, settings);
     }
 
+    private static void configureDependencyRepositories(Settings settings) {
+        var management = settings.getDependencyResolutionManagement();
+        String configuredMirrorUrl = settings.getProviders().gradleProperty("mavenCentralMirrorUrl").getOrNull();
+        String mirrorUrl = configuredMirrorUrl == null || configuredMirrorUrl.isBlank()
+            ? DefaultVersions.MAVEN_CENTRAL_MIRROR_URL
+            : configuredMirrorUrl;
+        management.repositories(repositories -> {
+            if (mirrorUrl.isBlank()) {
+                Logging.getLogger(MicronautBuildSettingsPlugin.class).warn(
+                    "No Maven Central mirror is configured. "
+                        + "Using Maven Central directly, which may cause rate limiting.");
+            } else {
+                repositories.maven(repository -> {
+                    repository.setName("MavenCentralMirror");
+                    repository.setUrl(mirrorUrl);
+                });
+            }
+            repositories.mavenCentral();
+        });
+        settings.getGradle().beforeProject(project -> project.getExtensions().add(
+            "micronautDependencyRepositories",
+            new SharedRepositories(management.getRepositoriesMode().get(), List.copyOf(management.getRepositories()))
+        ));
+    }
+
+    /**
+     * Returns the repositories for tools that resolve outside Gradle's regular project configurations.
+     */
+    public static Collection<ArtifactRepository> effectiveRepositories(Project project) {
+        var shared = project.getExtensions().findByType(SharedRepositories.class);
+        var projectRepositories = project.getRepositories();
+        if (shared == null || (shared.mode == RepositoriesMode.PREFER_PROJECT && !projectRepositories.isEmpty())) {
+            return projectRepositories;
+        }
+        return shared.repositories;
+    }
+
+    private record SharedRepositories(RepositoriesMode mode, List<ArtifactRepository> repositories) {
+    }
 }

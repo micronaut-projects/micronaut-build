@@ -219,6 +219,59 @@ class PluginDefaultsFunctionalTest extends AbstractFunctionalTest {
         noExceptionThrown()
     }
 
+    void "shared settings configure ordered dependency repositories (#mode, #consumerMirrorUrl)"() {
+        given:
+        if (consumerMirrorUrl != null) {
+            gradlePropertiesFile << "mavenCentralMirrorUrl=${consumerMirrorUrl}\n"
+        }
+        String mirrorUrl = consumerMirrorUrl ?: System.getProperty('micronautBuild.test.mavenCentralMirrorUrl', '')
+        boolean hasMirror = !mirrorUrl.isBlank()
+        settingsFile << """
+            plugins {
+                id 'io.micronaut.build.shared.settings'
+            }
+            rootProject.name = 'shared-repositories'
+
+            dependencyResolutionManagement {
+                ${mode == 'PREFER_PROJECT' ? '' : "repositoriesMode = RepositoriesMode.${mode}"}
+                repositories {
+                    maven {
+                        name = 'Custom'
+                        url = uri('custom-repo')
+                    }
+                }
+            }
+            assert dependencyResolutionManagement.repositoriesMode.get() == RepositoriesMode.${mode}
+            assert (dependencyResolutionManagement.repositories.findByName('MavenCentralMirror') != null) == ${hasMirror}
+        """
+        buildFile << """
+            plugins {
+                id 'io.micronaut.build.internal.version-catalog-updates'
+            }
+
+            assert repositories.empty
+            assert tasks.named('updateVersionCatalogs').get().repositoryBaseUris.get() == [
+                ${hasMirror ? "uri('${mirrorUrl}')," : ''}
+                uri('https://repo.maven.apache.org/maven2/'),
+                uri('custom-repo')
+            ]
+        """
+
+        when:
+        run 'help'
+
+        then:
+        result.output.contains('Using Maven Central directly, which may cause rate limiting.') == !hasMirror
+
+        where:
+        mode                    | consumerMirrorUrl
+        'PREFER_PROJECT'        | null
+        'PREFER_SETTINGS'       | null
+        'FAIL_ON_PROJECT_REPOS' | null
+        'PREFER_PROJECT'        | ''
+        'PREFER_PROJECT'        | 'https://consumer.example.com/maven2/'
+    }
+
     private void writeIncludedBuild(String name) {
         file("${name}/settings.gradle") << """
             pluginManagement {
@@ -229,14 +282,16 @@ class PluginDefaultsFunctionalTest extends AbstractFunctionalTest {
             }
 
             rootProject.name = '${name}'
+
+            dependencyResolutionManagement {
+                repositories {
+                    mavenCentral()
+                }
+            }
         """
         file("${name}/build.gradle") << """
             plugins {
                 id 'groovy-gradle-plugin'
-            }
-
-            repositories {
-                mavenCentral()
             }
 
             dependencies {
