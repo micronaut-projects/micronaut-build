@@ -20,10 +20,13 @@ import me.champeau.gradle.igp.IncludeGitPlugin;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.repositories.ArtifactRepository;
+import org.gradle.api.artifacts.repositories.MavenArtifactRepository;
+import org.gradle.api.artifacts.dsl.RepositoryHandler;
 import org.gradle.api.initialization.Settings;
 import org.gradle.api.initialization.resolve.RepositoriesMode;
 import org.gradle.api.logging.Logging;
 
+import java.net.URI;
 import java.util.Collection;
 import java.util.List;
 
@@ -45,23 +48,56 @@ public class MicronautBuildSettingsPlugin implements Plugin<Settings> {
         String mirrorUrl = configuredMirrorUrl == null || configuredMirrorUrl.isBlank()
             ? DefaultVersions.MAVEN_CENTRAL_MIRROR_URL
             : configuredMirrorUrl;
-        management.repositories(repositories -> {
-            if (mirrorUrl.isBlank()) {
-                Logging.getLogger(MicronautBuildSettingsPlugin.class).warn(
-                    "No Maven Central mirror is configured. "
-                        + "Using Maven Central directly, which may cause rate limiting.");
-            } else {
-                repositories.maven(repository -> {
-                    repository.setName("MavenCentralMirror");
-                    repository.setUrl(mirrorUrl);
-                });
-            }
-            repositories.mavenCentral();
-        });
+        var repositories = management.getRepositories();
+        URI resolvedMirrorUrl = mirrorUrl.isBlank() ? null : addMirror(repositories, mirrorUrl).getUrl();
+        if (resolvedMirrorUrl == null) {
+            Logging.getLogger(MicronautBuildSettingsPlugin.class).warn(
+                "No Maven Central mirror is configured. "
+                    + "Using Maven Central directly, which may cause rate limiting.");
+        }
+        repositories.mavenCentral();
         settings.getGradle().beforeProject(project -> project.getExtensions().add(
             "micronautDependencyRepositories",
-            new SharedRepositories(management.getRepositoriesMode().get(), List.copyOf(management.getRepositories()))
+            new SharedRepositories(management.getRepositoriesMode().get(), List.copyOf(repositories), resolvedMirrorUrl)
         ));
+    }
+
+    static void preserveProjectRepositoryFallback(Project project) {
+        var shared = project.getExtensions().findByType(SharedRepositories.class);
+        if (shared == null || shared.mode != RepositoriesMode.PREFER_PROJECT) {
+            return;
+        }
+        var repositories = project.getRepositories();
+        if (!repositories.isEmpty()) {
+            addProjectFallbacks(repositories, shared.mirrorUrl);
+        }
+        repositories.whenObjectAdded(ignored -> {
+            // The first project repository causes Gradle to stop using the settings repositories.
+            if (repositories.size() == 1) {
+                addProjectFallbacks(repositories, shared.mirrorUrl);
+            }
+        });
+    }
+
+    private static void addProjectFallbacks(RepositoryHandler repositories, URI mirrorUrl) {
+        if (mirrorUrl != null && !hasMavenRepository(repositories, mirrorUrl)) {
+            addMirror(repositories, mirrorUrl);
+        }
+        if (!hasMavenRepository(repositories, URI.create(RepositoryHandler.MAVEN_CENTRAL_URL))) {
+            repositories.mavenCentral();
+        }
+    }
+
+    private static MavenArtifactRepository addMirror(RepositoryHandler repositories, Object mirrorUrl) {
+        return repositories.maven(repository -> {
+            repository.setName("MavenCentralMirror");
+            repository.setUrl(mirrorUrl);
+        });
+    }
+
+    private static boolean hasMavenRepository(RepositoryHandler repositories, URI url) {
+        return repositories.withType(MavenArtifactRepository.class).stream()
+            .anyMatch(repository -> url.equals(repository.getUrl()));
     }
 
     /**
@@ -76,6 +112,6 @@ public class MicronautBuildSettingsPlugin implements Plugin<Settings> {
         return shared.repositories;
     }
 
-    private record SharedRepositories(RepositoriesMode mode, List<ArtifactRepository> repositories) {
+    private record SharedRepositories(RepositoriesMode mode, List<ArtifactRepository> repositories, URI mirrorUrl) {
     }
 }

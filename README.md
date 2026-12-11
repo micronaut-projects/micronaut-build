@@ -36,7 +36,8 @@ directly and warns about rate limits.
 Keep `pluginManagement.repositories` for plugin downloads. Add custom dependency
 repositories under `dependencyResolutionManagement.repositories` in
 `settings.gradle(.kts)`. Gradle's default `PREFER_PROJECT` mode gives project
-repository declarations precedence over the shared list.
+repository declarations precedence over the shared list. Micronaut projects
+with their own repositories still get the mirror and Maven Central as fallbacks.
 
 ## Available plugins
 

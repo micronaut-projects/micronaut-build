@@ -224,7 +224,9 @@ class PluginDefaultsFunctionalTest extends AbstractFunctionalTest {
         if (consumerMirrorUrl != null) {
             gradlePropertiesFile << "mavenCentralMirrorUrl=${consumerMirrorUrl}\n"
         }
-        String mirrorUrl = consumerMirrorUrl ?: System.getProperty('micronautBuild.test.mavenCentralMirrorUrl', '')
+        def rootProperties = new Properties()
+        new File('../gradle.properties').withReader('UTF-8') { rootProperties.load(it) }
+        String mirrorUrl = consumerMirrorUrl ?: rootProperties.getProperty('mavenCentralMirrorUrl', '')
         boolean hasMirror = !mirrorUrl.isBlank()
         settingsFile << """
             plugins {
@@ -233,7 +235,7 @@ class PluginDefaultsFunctionalTest extends AbstractFunctionalTest {
             rootProject.name = 'shared-repositories'
 
             dependencyResolutionManagement {
-                ${mode == 'PREFER_PROJECT' ? '' : "repositoriesMode = RepositoriesMode.${mode}"}
+                ${mode == 'PREFER_PROJECT' ? '' : "repositoriesMode.set(RepositoriesMode.${mode})"}
                 repositories {
                     maven {
                         name = 'Custom'
@@ -247,9 +249,11 @@ class PluginDefaultsFunctionalTest extends AbstractFunctionalTest {
         buildFile << """
             plugins {
                 id 'io.micronaut.build.internal.version-catalog-updates'
+                id 'io.micronaut.build.internal.base'
             }
 
-            assert repositories.empty
+            ${mode == 'PREFER_SETTINGS' ? "repositories { maven { name = 'Private'; url = uri('private-repo') } }" : ''}
+            assert repositories*.name == ${mode == 'PREFER_SETTINGS' ? "['Private']" : '[]'}
             assert tasks.named('updateVersionCatalogs').get().repositoryBaseUris.get() == [
                 ${hasMirror ? "uri('${mirrorUrl}')," : ''}
                 uri('https://repo.maven.apache.org/maven2/'),
@@ -270,6 +274,61 @@ class PluginDefaultsFunctionalTest extends AbstractFunctionalTest {
         'FAIL_ON_PROJECT_REPOS' | null
         'PREFER_PROJECT'        | ''
         'PREFER_PROJECT'        | 'https://consumer.example.com/maven2/'
+    }
+
+    void "project repositories retain Maven Central fallback with shared settings"() {
+        given:
+        gradlePropertiesFile << "mavenCentralMirrorUrl=empty-mirror\n"
+        def artifact = 'private-repo/com/example/private-library/1.0/private-library-1.0'
+        file("${artifact}.pom").text = '''
+            <project>
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>com.example</groupId>
+                <artifactId>private-library</artifactId>
+                <version>1.0</version>
+            </project>
+        '''
+        new java.util.jar.JarOutputStream(file("${artifact}.jar").newOutputStream()).close()
+
+        settingsFile << """
+            plugins {
+                id 'io.micronaut.build.shared.settings'
+            }
+            rootProject.name = 'project-repositories'
+        """
+        buildFile << """
+            plugins {
+                id 'java'
+                id 'io.micronaut.build.internal.base'
+            }
+
+            repositories {
+                maven {
+                    name = 'Private'
+                    url = uri('private-repo')
+                }
+            }
+
+            dependencies {
+                implementation 'com.example:private-library:1.0'
+                implementation 'org.opentest4j:opentest4j:1.3.0'
+            }
+
+            tasks.register('resolveDependencies') {
+                doLast {
+                    assert configurations.runtimeClasspath.files*.name.toSet() ==
+                        ['private-library-1.0.jar', 'opentest4j-1.3.0.jar'].toSet()
+                    assert repositories*.url == [
+                        uri('private-repo'),
+                        uri('empty-mirror'),
+                        uri('https://repo.maven.apache.org/maven2/')
+                    ]
+                }
+            }
+        """
+
+        expect:
+        run 'resolveDependencies'
     }
 
     private void writeIncludedBuild(String name) {

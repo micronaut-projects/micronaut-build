@@ -1,3 +1,6 @@
+import java.io.StringReader
+import java.util.Properties
+
 plugins {
     id("io.micronaut.build.internal.gradle-plugin")
     id("groovy-gradle-plugin")
@@ -66,15 +69,19 @@ tasks.named<Jar>("jar") {
     from(docFilesJar)
 }
 
-val mavenCentralMirrorUrl = providers.gradleProperty("mavenCentralMirrorUrl").orElse("")
+val rootGradleProperties = layout.projectDirectory.file("../gradle.properties")
+// Keep the published default independent of the repositories used to build the plugin.
+val publishedMirrorUrl = providers.fileContents(rootGradleProperties).asText.map { contents ->
+    Properties().apply { load(StringReader(contents)) }.getProperty("mavenCentralMirrorUrl", "")
+}
 
 tasks.named<Test>("functionalTest") {
-    systemProperty("micronautBuild.test.mavenCentralMirrorUrl", mavenCentralMirrorUrl.get())
+    inputs.file(rootGradleProperties)
 }
 
 micronautBuildPlugin {
     versionsFullyQualifiedClassName = "io.micronaut.build.utils.DefaultVersions"
-    stringConstants.put("MAVEN_CENTRAL_MIRROR_URL", mavenCentralMirrorUrl)
+    stringConstants.put("MAVEN_CENTRAL_MIRROR_URL", publishedMirrorUrl)
 
     versionsMap.put("bytebuddy", libs.versions.bytebuddy)
     versionsMap.put("objenesis", libs.versions.objenesis)

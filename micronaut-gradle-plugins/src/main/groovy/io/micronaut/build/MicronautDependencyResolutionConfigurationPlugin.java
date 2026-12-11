@@ -10,6 +10,7 @@ public class MicronautDependencyResolutionConfigurationPlugin implements Microna
 
     @Override
     public void apply(Project project) {
+        MicronautBuildSettingsPlugin.preserveProjectRepositoryFallback(project);
         configureDependencySubstitutions(project);
         configureResolutionStrategy(project);
         configureDependencyCaching(project);
