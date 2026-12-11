@@ -3,9 +3,6 @@ package io.micronaut.build;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.ResolutionStrategy;
 import org.gradle.api.artifacts.component.ComponentSelector;
-import org.gradle.api.initialization.Settings;
-import org.gradle.api.initialization.resolve.RepositoriesMode;
-import org.gradle.api.internal.GradleInternal;
 
 import java.util.concurrent.TimeUnit;
 
@@ -13,7 +10,6 @@ public class MicronautDependencyResolutionConfigurationPlugin implements Microna
 
     @Override
     public void apply(Project project) {
-        addMavenCentral(project);
         configureDependencySubstitutions(project);
         configureResolutionStrategy(project);
         configureDependencyCaching(project);
@@ -35,16 +31,6 @@ public class MicronautDependencyResolutionConfigurationPlugin implements Microna
                     }
                 }
         );
-    }
-
-    private void addMavenCentral(Project project) {
-        // TODO: Avoid use of internal API
-        Settings settings = ((GradleInternal) project.getGradle()).getSettings();
-        RepositoriesMode repositoriesMode = settings.getDependencyResolutionManagement().getRepositoriesMode().get();
-        if (!repositoriesMode.equals(repositoriesMode.FAIL_ON_PROJECT_REPOS)) {
-            project.getRepositories().mavenCentral();
-        }
-
     }
 
     public static void configureDependencySubstitutions(Project project) {
