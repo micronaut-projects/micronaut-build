@@ -26,6 +26,61 @@ buildscript {
 
 Then apply the individual plugins as needed.
 
+### Catalog imports and BOMs
+
+Set the platform version in `gradle/libs.versions.toml`:
+
+```toml
+[versions]
+micronaut-platform = "5.2.5"
+```
+
+Import catalogs in `settings.gradle(.kts)`:
+
+```groovy
+import io.micronaut.build.MicronautBom
+
+micronautBuild {
+    importMicronautCatalog() // mn, mnTest, mnLogging
+    importMicronautCatalog(MicronautBom.REACTOR) // mnReactor + BOM constraints
+    importMicronautCatalog(MicronautBom.SQL, false) // mnSql catalog only
+}
+```
+
+Enum imports apply their BOM by default; `false` imports aliases only. The
+deprecated one-argument string API remains catalog-only; use the enum with
+`false` to preserve that behavior.
+
+Versions are matched by Maven coordinates: **local declaration → platform
+catalog → core catalog**. Version references and rich versions are preserved.
+Local BOM declarations are optional; missing versions require an explicit override.
+
+The no-argument import uses these overrides, in order: local key → Gradle property → platform.
+
+| Catalog | Local `[versions]` key | Gradle property |
+| --- | --- | --- |
+| `mn` | `micronaut` | `micronautVersion` |
+| `mnTest` | `micronaut-test` | `micronautTestVersion` |
+| `mnLogging` | `micronaut-logging` | `micronautLoggingVersion` |
+
+Without a platform, core requires an explicit version; test and logging retain
+built-in defaults. Predeclared `mnTest` and `mnLogging` catalogs are preserved.
+Use the no-argument import for `mn`; `MicronautBom.CORE` creates `mnCore`.
+
+The platform can also be selected through `micronautPlatformVersion`. It applies
+automatically to local JVM classpaths and is excluded from published metadata.
+Module BOMs use normal `platform()` dependencies and may appear in publications.
+BOMs supply version constraints, not library dependencies or forced downgrades.
+
+Management also works for plain Java projects without applying extra plugins.
+`micronautBuild.enableBom = false` disables it when the extension exists;
+otherwise it defaults to enabled.
+
+For platform aliases only, use
+`importMicronautCatalogFromGAV("io.micronaut.platform:micronaut-platform:5.2.5")`
+to expose `mnPlatform`. This does not apply that BOM; any configured platform
+still applies independently.
+
 ## Available plugins
 
 ### Core plugins
@@ -33,7 +88,7 @@ Then apply the individual plugins as needed.
 * `io.micronaut.build.internal.common`
     * Configures the version to the `projectVersion` property (usually defined in `gradle.properties`).
     * Configures Java / Groovy compilation options.
-    * Configures dependencies, enforcing the Micronaut BOM defined in `micronautVersion` property, as well as the version
+    * Configures dependency versions using the Micronaut BOM defined in `micronautVersion` property, as well as the version
       defined in `groovyVersion`.
     * Configures the IDEA plugin.
     * Configures Checkstyle.
