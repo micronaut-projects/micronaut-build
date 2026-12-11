@@ -1,5 +1,7 @@
 package io.micronaut.build
 
+import groovy.json.JsonOutput
+
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.jar.JarOutputStream
@@ -272,24 +274,92 @@ class PluginDefaultsFunctionalTest extends AbstractFunctionalTest {
         'PREFER_PROJECT'        | 'https://consumer.example.com/maven2/'  | true
     }
 
-    void "standalone Develocity preserves settings repositories"() {
+    void "catalog imports resolve with #pluginId (snapshots: #withSnapshots, custom: #customRepository)"() {
+        given:
+        gradlePropertiesFile << 'mavenCentralMirrorUrl=mirror-repo\ndevelocity.enabled=false\n'
+        String expectedRepositories = customRepository
+            ? "uri('mirror-repo')"
+            : "uri('mirror-repo'), uri('https://repo.maven.apache.org/maven2/')"
+        if (withSnapshots) {
+            expectedRepositories = "uri('https://central.sonatype.com/repository/maven-snapshots/'), ${expectedRepositories}"
+        }
+        def catalog = 'mirror-repo/io/micronaut/micronaut-example-bom/1.0/micronaut-example-bom-1.0'
+        file("${catalog}.pom").text = '''
+            <project>
+                <!-- do_not_remove: published-with-gradle-metadata -->
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>io.micronaut</groupId>
+                <artifactId>micronaut-example-bom</artifactId>
+                <version>1.0</version>
+            </project>
+        '''
+        file("${catalog}.module").text = JsonOutput.toJson([
+            formatVersion: '1.1',
+            component: [group: 'io.micronaut', module: 'micronaut-example-bom', version: '1.0'],
+            variants: [[
+                name: 'versionCatalogElements',
+                attributes: ['org.gradle.category': 'platform', 'org.gradle.usage': 'version-catalog'],
+                files: [[name: 'micronaut-example-bom-1.0.toml', url: 'micronaut-example-bom-1.0.toml']]
+            ]]
+        ])
+        file("${catalog}.toml").text = '[versions]\nexample = "1.2.3"\n'
+
+        settingsFile << """
+            plugins {
+                id '${pluginId}'
+            }
+            rootProject.name = 'catalog-repositories'
+
+            ${withSnapshots ? 'micronautBuild.addSnapshotRepository()' : ''}
+            micronautBuild.importMicronautCatalogFromGAV('io.micronaut:micronaut-example-bom:1.0')
+            ${customRepository ? "dependencyResolutionManagement.repositories.maven { url = uri('mirror-repo') }" : ''}
+
+            gradle.settingsEvaluated {
+                def repositories = dependencyResolutionManagement.repositories
+                assert repositories*.url == [${expectedRepositories}]
+                ${withSnapshots ? "repositories.first().url = uri('snapshot-repo')" : ''}
+            }
+        """
+        buildFile << '''
+            assert mnExample.versions.example.get() == '1.2.3'
+        '''
+
+        expect:
+        run 'help'
+
+        where:
+        pluginId                                 | withSnapshots | customRepository
+        'io.micronaut.build.shared.settings'      | true          | false
+        'io.micronaut.build.internal.develocity'  | false         | false
+        'io.micronaut.build.internal.develocity'  | false         | true
+    }
+
+    void "standalone Develocity preserves settings repositories without a catalog import (custom: #customRepository)"() {
         given:
         gradlePropertiesFile << 'develocity.enabled=false\n'
+        String repositories = customRepository ? """
+            dependencyResolutionManagement.repositories.maven {
+                name = 'Private'
+                url = uri('private-repo')
+            }
+        """ : ''
         settingsFile << """
             plugins {
                 id 'io.micronaut.build.internal.develocity'
             }
             rootProject.name = 'standalone-develocity'
-            dependencyResolutionManagement.repositories.maven {
-                name = 'Private'
-                url = uri('private-repo')
+            ${repositories}
+            gradle.settingsEvaluated {
+                assert dependencyResolutionManagement.repositories*.name == ${customRepository ? "['Private']" : '[]'}
             }
-            assert dependencyResolutionManagement.repositories*.name == ['Private']
         """
         buildFile << ''
 
         expect:
         run 'help'
+
+        where:
+        customRepository << [false, true]
     }
 
     void "project repositories replace the shared defaults"() {

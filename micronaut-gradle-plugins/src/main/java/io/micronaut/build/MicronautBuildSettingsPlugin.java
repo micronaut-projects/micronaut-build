@@ -38,11 +38,11 @@ public class MicronautBuildSettingsPlugin implements Plugin<Settings> {
         settings.getExtensions().create("micronautBuild", MicronautBuildSettingsExtension.class, settings);
     }
 
-    static void configureDependencyRepositories(Settings settings) {
+    static void configureDependencyRepositories(Settings settings, MicronautBuildSettingsExtension extension) {
         var management = settings.getDependencyResolutionManagement();
         settings.getGradle().settingsEvaluated(ignored -> {
             var repositories = management.getRepositories();
-            if (!repositories.isEmpty()) {
+            if (repositories.stream().anyMatch(repository -> !extension.isSnapshotRepository(repository))) {
                 return;
             }
 

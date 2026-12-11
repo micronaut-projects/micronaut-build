@@ -31,7 +31,8 @@ Then apply the individual plugins as needed.
 If settings declare no dependency repositories, `io.micronaut.build.shared.settings`
 adds the mirror followed by Maven Central. Set `mavenCentralMirrorUrl` to override
 the mirror. With no mirror configured, the plugin uses Maven Central directly
-and warns about rate limits.
+and warns about rate limits. Use `micronautBuild.addSnapshotRepository()` to add
+Sonatype snapshots alongside the defaults.
 
 Micronaut builds should use the shared defaults and keep any custom dependency
 repositories under `dependencyResolutionManagement.repositories` in

@@ -23,6 +23,7 @@ import io.micronaut.build.utils.DefaultVersions;
 import io.micronaut.build.utils.IncludedBuildSupport;
 import me.champeau.gradle.igp.GitIncludeExtension;
 import org.apache.commons.lang3.StringUtils;
+import org.gradle.api.artifacts.repositories.ArtifactRepository;
 import org.gradle.api.initialization.Settings;
 import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
@@ -38,6 +39,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -100,10 +102,12 @@ public abstract class MicronautBuildSettingsExtension {
     protected abstract ExecOperations getExecOperations();
 
     private final Settings settings;
+    private final List<ArtifactRepository> snapshotRepositories = new ArrayList<>();
     private final String micronautVersion;
     private final String micronautTestVersion;
     private final String micronautLoggingVersion;
     private final VersionCatalogTomlModel versionCatalogTomlModel;
+    private boolean dependencyRepositoriesConfigured;
 
     @Inject
     public MicronautBuildSettingsExtension(ProviderFactory providers, Settings settings) {
@@ -211,6 +215,9 @@ public abstract class MicronautBuildSettingsExtension {
      * it can be used in modules using type safe accessors.
      */
     public void importMicronautCatalog() {
+        if (micronautVersion != null || micronautTestVersion != null || micronautLoggingVersion != null) {
+            configureDependencyRepositories();
+        }
         if (micronautVersion != null) {
             settings.dependencyResolutionManagement(mgmt -> {
                 String artifactId = coreBomArtifactId(micronautVersion);
@@ -268,6 +275,7 @@ public abstract class MicronautBuildSettingsExtension {
                     .map(StringUtils::capitalize)
                     .collect(Collectors.joining());
                 mgmt.getVersionCatalogs().create(name, catalog -> catalog.from(gavCoordinates));
+                configureDependencyRepositories();
             } else {
                 throw new IllegalStateException("Invalid version catalog GAV coordinates: " + gavCoordinates + ". Expected format: group:artifact:version");
             }
@@ -323,6 +331,7 @@ public abstract class MicronautBuildSettingsExtension {
                     .map(StringUtils::capitalize)
                     .collect(Collectors.joining());
                 mgmt.getVersionCatalogs().create(name, catalog -> catalog.from(gavCoordinates));
+                configureDependencyRepositories();
             } else {
                 throw new IllegalStateException("Invalid version catalog GAV coordinates: " + gavCoordinates + ". Expected format: group:artifact:version");
             }
@@ -333,9 +342,19 @@ public abstract class MicronautBuildSettingsExtension {
      * Convenience method for adding the snapshot repository globally.
      */
     public void addSnapshotRepository() {
-        settings.dependencyResolutionManagement(mgmt -> {
-            mgmt.repositories(repos -> repos.maven(repo -> repo.setUrl("https://central.sonatype.com/repository/maven-snapshots/")));
-        });
+        var repositories = settings.getDependencyResolutionManagement().getRepositories();
+        snapshotRepositories.add(repositories.maven(repo -> repo.setUrl("https://central.sonatype.com/repository/maven-snapshots/")));
+    }
+
+    boolean isSnapshotRepository(ArtifactRepository repository) {
+        return snapshotRepositories.contains(repository);
+    }
+
+    void configureDependencyRepositories() {
+        if (!dependencyRepositoriesConfigured) {
+            MicronautBuildSettingsPlugin.configureDependencyRepositories(settings, this);
+            dependencyRepositoriesConfigured = true;
+        }
     }
 
     static Provider<Boolean> booleanProvider(ProviderFactory providers, String gradleProperty, boolean defaultValue) {
