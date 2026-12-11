@@ -28,17 +28,17 @@ Then apply the individual plugins as needed.
 
 ### Dependency repositories
 
-Apply `io.micronaut.build.shared.settings` to search the shared mirror before
-Maven Central. To override the mirror, set `mavenCentralMirrorUrl` in the
-consuming build. With no mirror configured, the plugin uses Maven Central
-directly and warns about rate limits.
+If settings declare no dependency repositories, `io.micronaut.build.shared.settings`
+adds the mirror followed by Maven Central. Set `mavenCentralMirrorUrl` to override
+the mirror. With no mirror configured, the plugin uses Maven Central directly
+and warns about rate limits.
 
-Keep `pluginManagement.repositories` for plugin downloads. Add custom dependency
+Micronaut builds should use the shared defaults and keep any custom dependency
 repositories under `dependencyResolutionManagement.repositories` in
-`settings.gradle(.kts)`. Gradle's default `PREFER_PROJECT` mode gives project
-repository declarations precedence over the shared list. With the shared
-settings plugin applied, Micronaut projects with their own repositories still
-get the mirror and Maven Central as fallbacks.
+`settings.gradle(.kts)`. A custom list replaces the defaults, so include
+`mavenCentral()` to keep Maven Central dependencies available. With Gradle's
+default `PREFER_PROJECT` mode, a subproject's repository declarations replace the
+settings list for that project. Keep `pluginManagement.repositories` for plugin downloads.
 
 ## Available plugins
 

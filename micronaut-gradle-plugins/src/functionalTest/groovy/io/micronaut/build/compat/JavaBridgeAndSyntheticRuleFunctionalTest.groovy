@@ -194,6 +194,7 @@ abstract class Base {
             dependencyResolutionManagement {
                 repositories {
                     maven { url = new File(settingsDir, "build/repo") }
+                    mavenCentral()
                 }
             }
         """

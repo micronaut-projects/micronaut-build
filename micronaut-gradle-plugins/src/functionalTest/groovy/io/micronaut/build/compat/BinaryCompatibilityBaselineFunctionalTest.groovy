@@ -275,6 +275,9 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
         def original = dummy.text
         dummy.text = original.replace("public boolean itWorks()", "public Dummy1() {\n  }\n\n  public Dummy1(String removedLater) {\n  }\n\n  public boolean itWorks()")
         gradlePropertiesFile.text = gradlePropertiesFile.text.replace("projectVersion=1.0.0-SNAPSHOT", "projectVersion=0.9.0")
+        settingsFile << """
+            dependencyResolutionManagement.repositories.mavenCentral()
+        """
         run ':subproject1:publishAllPublicationsToBuildRepository'
 
         dummy.text = original

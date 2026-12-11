@@ -68,6 +68,7 @@ class BinaryCompatibilityFunctionalTest extends AbstractFunctionalTest {
             dependencyResolutionManagement {
                 repositories {
                     maven { url = new File(settingsDir, "build/repo") }
+                    mavenCentral()
                 }
             }
         """

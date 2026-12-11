@@ -2,7 +2,6 @@ package io.micronaut.build
 
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
 
 class PluginDefaultsFunctionalTest extends AbstractFunctionalTest {
@@ -221,7 +220,7 @@ class PluginDefaultsFunctionalTest extends AbstractFunctionalTest {
         noExceptionThrown()
     }
 
-    void "shared settings configure ordered dependency repositories (#mode, #consumerMirrorUrl)"() {
+    void "shared settings supply default dependency repositories (#mode, #consumerMirrorUrl, custom: #customSettingsRepository)"() {
         given:
         if (consumerMirrorUrl != null) {
             gradlePropertiesFile << "mavenCentralMirrorUrl=${consumerMirrorUrl}\n"
@@ -230,6 +229,9 @@ class PluginDefaultsFunctionalTest extends AbstractFunctionalTest {
         new File('../gradle.properties').withReader('UTF-8') { rootProperties.load(it) }
         String mirrorUrl = consumerMirrorUrl ?: rootProperties.getProperty('mavenCentralMirrorUrl', '')
         boolean hasMirror = !mirrorUrl.isBlank()
+        String expectedRepositories = customSettingsRepository
+            ? "uri('custom-repo')"
+            : (hasMirror ? "uri('${mirrorUrl}'), " : '') + "uri('https://repo.maven.apache.org/maven2/')"
         settingsFile << """
             plugins {
                 id 'io.micronaut.build.shared.settings'
@@ -238,15 +240,9 @@ class PluginDefaultsFunctionalTest extends AbstractFunctionalTest {
 
             dependencyResolutionManagement {
                 ${mode == 'PREFER_PROJECT' ? '' : "repositoriesMode.set(RepositoriesMode.${mode})"}
-                repositories {
-                    maven {
-                        name = 'Custom'
-                        url = uri('custom-repo')
-                    }
-                }
+                ${customSettingsRepository ? "repositories { maven { url = uri('custom-repo') } }" : ''}
             }
             assert dependencyResolutionManagement.repositoriesMode.get() == RepositoriesMode.${mode}
-            assert (dependencyResolutionManagement.repositories.findByName('MavenCentralMirror') != null) == ${hasMirror}
         """
         buildFile << """
             plugins {
@@ -256,33 +252,50 @@ class PluginDefaultsFunctionalTest extends AbstractFunctionalTest {
 
             ${mode == 'PREFER_SETTINGS' ? "repositories { maven { name = 'Private'; url = uri('private-repo') } }" : ''}
             assert repositories*.name == ${mode == 'PREFER_SETTINGS' ? "['Private']" : '[]'}
-            assert tasks.named('updateVersionCatalogs').get().repositoryBaseUris.get() == [
-                ${hasMirror ? "uri('${mirrorUrl}')," : ''}
-                uri('https://repo.maven.apache.org/maven2/'),
-                uri('custom-repo')
-            ]
+            assert tasks.named('updateVersionCatalogs').get().repositoryBaseUris.get() == [${expectedRepositories}]
         """
 
         when:
         run 'help'
 
         then:
-        result.output.contains('Using Maven Central directly, which may cause rate limiting.') == !hasMirror
+        result.output.contains('Using Maven Central directly, which may cause rate limiting.') ==
+            (!hasMirror && !customSettingsRepository)
 
         where:
-        mode                    | consumerMirrorUrl
-        'PREFER_PROJECT'        | null
-        'PREFER_SETTINGS'       | null
-        'FAIL_ON_PROJECT_REPOS' | null
-        'PREFER_PROJECT'        | ''
-        'PREFER_PROJECT'        | 'https://consumer.example.com/maven2/'
+        mode                    | consumerMirrorUrl                       | customSettingsRepository
+        'PREFER_PROJECT'        | null                                    | false
+        'PREFER_SETTINGS'       | null                                    | false
+        'FAIL_ON_PROJECT_REPOS' | null                                    | false
+        'PREFER_PROJECT'        | ''                                      | false
+        'PREFER_PROJECT'        | 'https://consumer.example.com/maven2/'  | false
+        'PREFER_PROJECT'        | 'https://consumer.example.com/maven2/'  | true
     }
 
-    void "project repositories retain Maven Central fallback with shared settings"() {
+    void "standalone Develocity preserves settings repositories"() {
+        given:
+        gradlePropertiesFile << 'develocity.enabled=false\n'
+        settingsFile << """
+            plugins {
+                id 'io.micronaut.build.internal.develocity'
+            }
+            rootProject.name = 'standalone-develocity'
+            dependencyResolutionManagement.repositories.maven {
+                name = 'Private'
+                url = uri('private-repo')
+            }
+            assert dependencyResolutionManagement.repositories*.name == ['Private']
+        """
+        buildFile << ''
+
+        expect:
+        run 'help'
+    }
+
+    void "project repositories replace the shared defaults"() {
         given:
         gradlePropertiesFile << "mavenCentralMirrorUrl=mirror-repo\n"
         def artifact = 'private-repo/com/example/private-library/1.0/private-library-1.0'
-        def mirrorArtifact = artifact.replace('private-repo/', 'mirror-repo/')
         file("${artifact}.pom").text = '''
             <project>
                 <modelVersion>4.0.0</modelVersion>
@@ -292,11 +305,6 @@ class PluginDefaultsFunctionalTest extends AbstractFunctionalTest {
             </project>
         '''
         new JarOutputStream(file("${artifact}.jar").newOutputStream()).close()
-        file("${mirrorArtifact}.pom").text = file("${artifact}.pom").text
-        new JarOutputStream(file("${mirrorArtifact}.jar").newOutputStream()).withCloseable { jar ->
-            jar.putNextEntry(new JarEntry('from-mirror'))
-            jar.closeEntry()
-        }
 
         settingsFile << """
             plugins {
@@ -320,24 +328,14 @@ class PluginDefaultsFunctionalTest extends AbstractFunctionalTest {
                     url = uri('private-repo')
                 }
             }
-
             dependencies {
                 implementation 'com.example:private-library:1.0'
-                implementation 'org.opentest4j:opentest4j:1.3.0'
             }
 
             tasks.register('resolveDependencies') {
                 doLast {
-                    def files = configurations.runtimeClasspath.files
-                    assert files*.name.toSet() ==
-                        ['private-library-1.0.jar', 'opentest4j-1.3.0.jar'].toSet()
-                    assert files.find { it.name == 'private-library-1.0.jar' }.bytes == file('${artifact}.jar').bytes
-                    assert repositories*.url == [
-                        uri('first-project-repo'),
-                        uri('private-repo'),
-                        uri('mirror-repo'),
-                        uri('https://repo.maven.apache.org/maven2/')
-                    ]
+                    assert configurations.runtimeClasspath.singleFile.name == 'private-library-1.0.jar'
+                    assert repositories*.url == [uri('first-project-repo'), uri('private-repo')]
                 }
             }
         """
