@@ -65,12 +65,7 @@ class BinaryCompatibilityFunctionalTest extends AbstractFunctionalTest {
         dummy.text = original
         gradlePropertiesFile.text = gradlePropertiesFile.text.replace("projectVersion=0.9.0", "projectVersion=0.9.1-SNAPSHOT")
         settingsFile << """
-            dependencyResolutionManagement {
-                repositories {
-                    maven { url = new File(settingsDir, "build/repo") }
-                    mavenCentral()
-                }
-            }
+            addLocalBaselineRepository()
         """
         file("subproject1/build.gradle") << """
             micronautBuild {

@@ -107,9 +107,12 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
         // like the Gradle Tooling API, whose Gradle metadata only has a variant with shadowed bundling
         publishBundledOnlyLibrary(bundlings)
         settingsFile << """
-            dependencyResolutionManagement {
-                repositories {
-                    maven { url = new File(settingsDir, "shaded-repo") }
+            gradle.settingsEvaluated {
+                def repositories = dependencyResolutionManagement.repositories
+                def shaded = repositories.maven { url = new File(settingsDir, "shaded-repo") }
+                repositories.exclusiveContent {
+                    forRepositories(shaded)
+                    filter { includeModule("com.example", "shaded-only") }
                 }
             }
         """
@@ -275,20 +278,13 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
         def original = dummy.text
         dummy.text = original.replace("public boolean itWorks()", "public Dummy1() {\n  }\n\n  public Dummy1(String removedLater) {\n  }\n\n  public boolean itWorks()")
         gradlePropertiesFile.text = gradlePropertiesFile.text.replace("projectVersion=1.0.0-SNAPSHOT", "projectVersion=0.9.0")
-        settingsFile << """
-            dependencyResolutionManagement.repositories.mavenCentral()
-        """
         run ':subproject1:publishAllPublicationsToBuildRepository'
 
         dummy.text = original
         gradlePropertiesFile.text = gradlePropertiesFile.text.replace("projectVersion=0.9.0", "projectVersion=0.9.1-SNAPSHOT")
         if (repositoryInSettings) {
             settingsFile << """
-                dependencyResolutionManagement {
-                    repositories {
-                        maven { url = new File(settingsDir, "build/repo") }
-                    }
-                }
+                addLocalBaselineRepository()
             """
         } else {
             settingsFile << """
@@ -296,10 +292,9 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
                     repositoriesMode = RepositoriesMode.PREFER_PROJECT
                 }
                 // These tests exercise projects that explicitly manage their own repositories.
-                def sharedRepositories = dependencyResolutionManagement.repositories.toList()
                 gradle.beforeProject { p ->
                     if (p.path == ':subproject1') {
-                        p.repositories.addAll(sharedRepositories)
+                        p.repositories.addAll(dependencyResolutionManagement.repositories.toList())
                     }
                 }
             """

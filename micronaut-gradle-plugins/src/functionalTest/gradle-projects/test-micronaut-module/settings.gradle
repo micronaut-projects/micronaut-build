@@ -14,3 +14,14 @@ rootProject.name = 'project-template-parent'
 
 include 'subproject1'
 include 'subproject2'
+
+def addLocalBaselineRepository() {
+    gradle.settingsEvaluated {
+        def repositories = dependencyResolutionManagement.repositories
+        def baseline = repositories.maven { url = new File(settingsDir, 'build/repo') }
+        repositories.exclusiveContent {
+            forRepositories(baseline)
+            filter { includeGroup('io.micronaut.project-template') }
+        }
+    }
+}
