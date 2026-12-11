@@ -253,8 +253,16 @@ public abstract class MicronautBuildSettingsExtension {
     private void configureRepositories(DependencyResolutionManagement mgmt) {
         if (repositoriesAdded.compareAndSet(false, true)) {
             mgmt.getRepositoriesMode().set(RepositoriesMode.PREFER_PROJECT);
-            mgmt.repositories(RepositoryHandler::mavenCentral);
+            mgmt.repositories(MicronautBuildSettingsExtension::addMavenCentralRepositories);
         }
+    }
+
+    static void addMavenCentralRepositories(RepositoryHandler repositories) {
+        repositories.maven(repository -> {
+            repository.setName("MavenCentralMirror");
+            repository.setUrl("https://maven-central.storage-download.googleapis.com/maven2");
+        });
+        repositories.mavenCentral();
     }
 
     /**

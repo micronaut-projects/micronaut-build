@@ -9,6 +9,8 @@ import org.gradle.api.internal.GradleInternal;
 
 import java.util.concurrent.TimeUnit;
 
+import static io.micronaut.build.MicronautBuildSettingsExtension.addMavenCentralRepositories;
+
 public class MicronautDependencyResolutionConfigurationPlugin implements MicronautPlugin<Project> {
 
     @Override
@@ -42,7 +44,7 @@ public class MicronautDependencyResolutionConfigurationPlugin implements Microna
         Settings settings = ((GradleInternal) project.getGradle()).getSettings();
         RepositoriesMode repositoriesMode = settings.getDependencyResolutionManagement().getRepositoriesMode().get();
         if (!repositoriesMode.equals(repositoriesMode.FAIL_ON_PROJECT_REPOS)) {
-            project.getRepositories().mavenCentral();
+            addMavenCentralRepositories(project.getRepositories());
         }
 
     }
