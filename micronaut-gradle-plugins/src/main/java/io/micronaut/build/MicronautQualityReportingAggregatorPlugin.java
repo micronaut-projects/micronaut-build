@@ -27,8 +27,7 @@ public class MicronautQualityReportingAggregatorPlugin implements Plugin<Project
     private static final String TEST_ISSUES_CRITERION = "micronautTestSources";
     private static final String EXCLUSIONS = "sonar.exclusions";
     /**
-     * The CI tooling that micronaut-project-template syncs into every repository. It is tested in the template, and
-     * analysing it in each repository only fails the quality gates of the sync pull requests.
+     * Optional exclusion for the CI tooling synced from micronaut-project-template.
      */
     private static final String SYNCED_CI_TOOLING = ".github/**";
 
@@ -48,6 +47,9 @@ public class MicronautQualityReportingAggregatorPlugin implements Plugin<Project
             rootProject.getPluginManager().apply(SonarQubePlugin.class);
             SonarExtension sonarQubeExtension = rootProject.getExtensions().findByType(SonarExtension.class);
             if (sonarQubeExtension != null) {
+                boolean excludeCiTooling = rootProject.getProviders()
+                    .gradleProperty("micronaut.sonar.excludeSyncedCiTooling")
+                    .map(Boolean::parseBoolean).getOrElse(false);
                 sonarQubeExtension.properties(p -> {
                     String githubSlug = rootProject.getProviders().gradleProperty("githubSlug").getOrNull();
                     if (githubSlug != null) {
@@ -73,7 +75,7 @@ public class MicronautQualityReportingAggregatorPlugin implements Plugin<Project
                         boolean root = project == rootProject;
                         sonar.properties(p -> {
                             ignoreIssuesInTestSources(p, root);
-                            if (root) {
+                            if (root && excludeCiTooling) {
                                 excludeSyncedCiTooling(p);
                             }
                         });
@@ -112,7 +114,8 @@ public class MicronautQualityReportingAggregatorPlugin implements Plugin<Project
     }
 
     /**
-     * Adds the synced CI tooling to the exclusions the root project declares, if any.
+     * Adds CI tooling to scanner exclusions only after explicit opt-in. Scanner-side
+     * values override SonarQube UI settings, so the property must stay untouched by default.
      *
      * @param p the Sonar properties of the root project
      */

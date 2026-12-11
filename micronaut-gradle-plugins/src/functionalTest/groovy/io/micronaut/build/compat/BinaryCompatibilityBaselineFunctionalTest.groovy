@@ -178,6 +178,48 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
             skipped ':subproject1:findBaseline'
             skipped ':subproject1:japiCmp'
         }
+
+        when:
+        run ':subproject1:japiCmp', '--configuration-cache'
+
+        then:
+        outputContains 'Reusing configuration cache.'
+        tasks {
+            skipped ':subproject1:findBaseline'
+            skipped ':subproject1:japiCmp'
+        }
+    }
+
+    def "japiCmp uses a baseline set after task realization with configuration cache #configurationCache"() {
+        given:
+        withSample("test-micronaut-module")
+        publishBaselineWithConstructorLaterRemoved()
+        file("subproject1/build.gradle") << """
+            tasks.named("findBaseline") {
+                enabled = false
+            }
+            afterEvaluate {
+                tasks.named("japiCmp").get()
+                assert !micronautBuild.binaryCompatibility.baselineVersion.isPresent()
+            }
+            afterEvaluate {
+                micronautBuild.binaryCompatibility.baselineVersion = "0.9.0"
+            }
+        """
+
+        when:
+        fails ':subproject1:japiCmp', configurationCache ? '--configuration-cache' : '--no-configuration-cache'
+
+        then:
+        tasks {
+            skipped ':subproject1:findBaseline'
+            failed ':subproject1:japiCmp'
+        }
+        errorOutputContains 'Detected binary changes'
+        file("subproject1/build/reports/binary-compatibility-subproject1.html").text.contains("against 0.9.0")
+
+        where:
+        configurationCache << [false, true]
     }
 
     private void publishBundledOnlyLibrary(List<String> bundlings) {

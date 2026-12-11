@@ -74,7 +74,11 @@ Then apply the individual plugins as needed.
 * `io.micronaut.build.internal.quality-checks`
     * Applied automatically by the `common` plugin; configures Checkstyle, Jacoco and Sonar.
 * `io.micronaut.build.internal.quality-reporting`
-    * To be applied to the root project only; it consumes and aggregates the reports produced by the `quality-checks` plugin. 
+    * To be applied to the root project only; it consumes and aggregates the reports produced by the `quality-checks` plugin.
+    * Sonar exclusions are unchanged by default. To append `.github/**`, set
+      `micronaut.sonar.excludeSyncedCiTooling=true` in `gradle.properties`. Scanner
+      exclusions override UI values, so keep the complete list in the build when
+      opting in, or configure `.github/**` in the SonarQube UI.
 * `io.micronaut.build.internal.version-catalog-updates`
     * Configures dependency update checks for projects that use Gradle version catalogs.
 * `io.micronaut.build.shared.settings`
