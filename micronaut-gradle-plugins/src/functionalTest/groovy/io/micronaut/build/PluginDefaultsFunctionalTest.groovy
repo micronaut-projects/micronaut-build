@@ -1,9 +1,66 @@
 package io.micronaut.build
 
+import groovy.json.JsonOutput
+
 import java.nio.file.Files
 import java.nio.file.Path
 
 class PluginDefaultsFunctionalTest extends AbstractFunctionalTest {
+
+    void "project dependencies and settings catalog imports prefer the Google mirror"() {
+        given:
+        def catalog = 'catalog-repo/com/example/probe-catalog/1.0/probe-catalog-1.0'
+        file("${catalog}.pom").text = '''
+            <project>
+                <!-- do_not_remove: published-with-gradle-metadata -->
+                <modelVersion>4.0.0</modelVersion>
+                <groupId>com.example</groupId>
+                <artifactId>probe-catalog</artifactId>
+                <version>1.0</version>
+            </project>
+        '''
+        file("${catalog}.module").text = JsonOutput.toJson([
+            formatVersion: '1.1',
+            component: [group: 'com.example', module: 'probe-catalog', version: '1.0'],
+            variants: [[
+                name: 'versionCatalogElements',
+                attributes: ['org.gradle.category': 'platform', 'org.gradle.usage': 'version-catalog'],
+                files: [[name: 'probe-catalog-1.0.toml', url: 'probe-catalog-1.0.toml']]
+            ]]
+        ])
+        file("${catalog}.toml").text = '[versions]\nexample = "1.2.3"\n'
+        def expectedUrls = [
+            'https://maven-central.storage-download.googleapis.com/maven2',
+            'https://repo.maven.apache.org/maven2/'
+        ].inspect()
+
+        settingsFile << """
+            plugins {
+                id 'io.micronaut.build.shared.settings'
+            }
+            rootProject.name = 'mirror-order'
+
+            micronautBuild.importMicronautCatalogFromGAV('com.example:probe-catalog:1.0')
+            assert dependencyResolutionManagement.repositories*.url*.toString() == ${expectedUrls}
+
+            def catalogRepository = dependencyResolutionManagement.repositories.maven { url = uri('catalog-repo') }
+            dependencyResolutionManagement.repositories.exclusiveContent {
+                forRepositories(catalogRepository)
+                filter { includeModule('com.example', 'probe-catalog') }
+            }
+        """
+        buildFile << """
+            plugins {
+                id 'io.micronaut.build.internal.base'
+            }
+
+            assert repositories*.url*.toString() == ${expectedUrls}
+            assert mnProbeCatalog.versions.example.get() == '1.2.3'
+        """
+
+        expect:
+        run 'help'
+    }
 
     void "defaults to Java 25"() {
         given:
