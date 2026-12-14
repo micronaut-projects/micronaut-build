@@ -11,7 +11,7 @@ jobs:
         with:
           token: ${{ secrets.GH_TOKEN }}
       - name: Gradle wrapper validation
-        uses: gradle/actions/wrapper-validation@v4
+        uses: gradle/actions/wrapper-validation@v6
       - name: Set up JDK
         uses: actions/setup-java@v6
         with:
