@@ -31,9 +31,7 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
         publishBaselineWithConstructorLaterRemoved(false)
         // like a build whose repositories block follows its plugins block
         file("subproject1/build.gradle") << """
-            repositories {
-                maven { url = rootProject.layout.buildDirectory.dir("repo").get().asFile }
-            }
+            addLocalBaselineFirst()
         """
 
         when:
@@ -58,9 +56,7 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
                 url = "http://127.0.0.1:1/unreachable"
             }
             repositories.remove(unreachable)
-            repositories {
-                maven { url = rootProject.layout.buildDirectory.dir("repo").get().asFile }
-            }
+            addLocalBaselineFirst()
         """
 
         when:
@@ -86,7 +82,7 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
             }
             afterEvaluate {
                 repositories.remove(unreachable)
-                repositories.maven { url = rootProject.layout.buildDirectory.dir("repo").get().asFile }
+                addLocalBaselineFirst()
             }
         """
 
@@ -240,6 +236,17 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
                 def baselineRepo = new File(settingsDir, "build/repo")
                 gradle.beforeProject { p ->
                     p.repositories.maven { url = baselineRepo }
+                }
+            """
+        } else {
+            file("subproject1/build.gradle") << """
+                def addLocalBaselineFirst = {
+                    def baseline = repositories.maven {
+                        url = rootProject.layout.buildDirectory.dir("repo").get().asFile
+                        content { includeGroup("io.micronaut.project-template") }
+                    }
+                    repositories.remove(baseline)
+                    repositories.addFirst(baseline)
                 }
             """
         }
