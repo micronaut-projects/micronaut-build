@@ -15,6 +15,7 @@
  */
 package io.micronaut.build.catalogs.tasks;
 
+import io.micronaut.build.MicronautBuildSettingsPlugin;
 import io.micronaut.build.catalogs.internal.LenientVersionCatalogParser;
 import io.micronaut.build.catalogs.internal.Library;
 import io.micronaut.build.catalogs.internal.RichVersion;
@@ -25,6 +26,7 @@ import io.micronaut.build.compat.MavenMetadataVersionHelper;
 import io.micronaut.build.utils.ComparableVersion;
 import io.micronaut.build.utils.Downloader;
 import io.micronaut.build.utils.VersionParser;
+import org.apache.commons.lang3.StringUtils;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.artifacts.Configuration;
@@ -104,7 +106,7 @@ public abstract class VersionCatalogUpdate extends DefaultTask {
 
     public VersionCatalogUpdate() {
         getRepositoryBaseUris().convention(
-            getProject().getRepositories().stream()
+            MicronautBuildSettingsPlugin.effectiveRepositories(getProject()).stream()
                 .filter(MavenArtifactRepository.class::isInstance)
                 .map(MavenArtifactRepository.class::cast)
                 .map(MavenArtifactRepository::getUrl)
@@ -308,9 +310,10 @@ public abstract class VersionCatalogUpdate extends DefaultTask {
     }
 
     public List<ComparableVersion> fetchVersions(String groupId, String artifactId) {
+        var metadataPath = groupId.replace('.', '/') + "/" + artifactId + "/maven-metadata.xml";
         var uris = getRepositoryBaseUris().get();
         for (var baseUrl : uris) {
-            var metadata = URI.create(baseUrl.toString() + "/" + groupId.replace('.', '/') + "/" + artifactId + "/maven-metadata.xml");
+            var metadata = URI.create(StringUtils.stripEnd(baseUrl.toString(), "/") + "/" + metadataPath);
             var data = Downloader.doDownload(metadata);
             if (data != null) {
                 var list = MavenMetadataVersionHelper.findReleasesFrom(data)

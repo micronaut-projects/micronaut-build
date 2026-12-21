@@ -36,6 +36,9 @@ public abstract class VersionsWriterTask extends DefaultTask {
     public abstract MapProperty<String, String> getVersions();
 
     @Input
+    public abstract MapProperty<String, String> getStringConstants();
+
+    @Input
     public abstract Property<String> getClassName();
 
     @OutputDirectory
@@ -55,12 +58,23 @@ public abstract class VersionsWriterTask extends DefaultTask {
             prn.println();
             prn.println("public class " + simpleClassName + " {");
             for (Map.Entry<String, String> entry : versions.entrySet()) {
-                var key = entry.getKey();
-                key = (key + "_VERSION").toUpperCase(Locale.US);
-                prn.println("    public final static String " + key + " = \"" + entry.getValue() + "\";");
+                var key = (entry.getKey() + "_VERSION").toUpperCase(Locale.US);
+                writeStringConstant(prn, key, entry.getValue());
             }
+            getStringConstants().get().forEach((name, value) -> writeStringConstant(prn, name, value));
             prn.println("}");
         }
 
+    }
+
+    private static void writeStringConstant(PrintWriter writer, String name, String value) {
+        String escaped = value.replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\b", "\\b")
+            .replace("\t", "\\t")
+            .replace("\n", "\\n")
+            .replace("\f", "\\f")
+            .replace("\r", "\\r");
+        writer.println("    public final static String " + name + " = \"" + escaped + "\";");
     }
 }

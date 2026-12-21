@@ -17,6 +17,7 @@ package io.micronaut.build.compat;
 
 import io.micronaut.build.MicronautBuildExtension;
 import io.micronaut.build.MicronautBuildExtensionPlugin;
+import io.micronaut.build.MicronautBuildSettingsPlugin;
 import io.micronaut.build.MicronautPublishingPlugin;
 import io.micronaut.build.pom.MicronautBomExtension;
 import io.micronaut.build.utils.ExternalURLService;
@@ -206,7 +207,7 @@ public class MicronautBinaryCompatibilityPlugin implements Plugin<Project> {
     }
 
     /**
-     * Gives the detached resolver the project's repositories right before the configuration resolves: a build may
+     * Gives the detached resolver the effective repositories right before the configuration resolves: a build may
      * declare, remove or replace repositories after applying the plugin, even in an {@code afterEvaluate} callback,
      * and the baseline's own dependencies can live there. Copied in order, so they are searched as the project's are.
      */
@@ -214,7 +215,7 @@ public class MicronautBinaryCompatibilityPlugin implements Plugin<Project> {
                                                          Configuration configuration) {
         configuration.getIncoming().beforeResolve(dependencies -> {
             detachedResolver.getRepositories().clear();
-            detachedResolver.getRepositories().addAll(project.getRepositories());
+            detachedResolver.getRepositories().addAll(MicronautBuildSettingsPlugin.effectiveRepositories(project));
         });
     }
 

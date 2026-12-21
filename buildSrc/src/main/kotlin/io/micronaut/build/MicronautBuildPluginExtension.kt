@@ -12,6 +12,8 @@ abstract class MicronautBuildPluginExtension(val gradlePlugins: GradlePluginDeve
 
     abstract val versionsMap: MapProperty<String, String>
 
+    abstract val stringConstants: MapProperty<String, String>
+
     fun definePlugin(name: String, pluginClassName: String) = gradlePlugins.plugins.register(name) {
         id = "io.micronaut.build.internal.$name"
         implementationClass = pluginClassName

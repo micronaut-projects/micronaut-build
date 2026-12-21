@@ -15,6 +15,7 @@
  */
 package io.micronaut.build.pom;
 
+import io.micronaut.build.MicronautBuildSettingsPlugin;
 import io.micronaut.build.MicronautPlugin;
 import org.gradle.api.GradleException;
 import org.gradle.api.Project;
@@ -42,17 +43,16 @@ public abstract class PomCheckerUtils {
                                                               Consumer<? super PomChecker> configuration) {
         TaskContainer tasks = project.getTasks();
         TaskProvider<PomChecker> pomChecker = tasks.register(taskName, PomChecker.class, task -> {
-            String repoUrl = "https://repo.maven.apache.org/maven2/";
             ArtifactRepository repo = publishing.getRepositories().findByName("Build");
-            if (repo instanceof MavenArtifactRepository) {
-                repoUrl = ((MavenArtifactRepository) repo).getUrl().toString();
+            if (repo instanceof MavenArtifactRepository mavenRepository) {
+                String repoUrl = mavenRepository.getUrl().toString();
                 try {
                     // try to relativize to allow cache relocatability
                     repoUrl = project.relativePath(repoUrl);
                 } catch(IllegalArgumentException ignored) {}
+                task.getRepositories().add(repoUrl);
             }
-            task.getRepositories().add(repoUrl);
-            project.getRepositories().forEach(r -> {
+            MicronautBuildSettingsPlugin.effectiveRepositories(project).forEach(r -> {
                 if (r instanceof MavenArtifactRepository) {
                     task.getRepositories().add(((MavenArtifactRepository) r).getUrl().toString());
                 }

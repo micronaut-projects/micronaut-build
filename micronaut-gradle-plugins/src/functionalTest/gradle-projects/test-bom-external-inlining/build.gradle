@@ -4,7 +4,3 @@ plugins {
 
 group = 'io.micronaut.dummy'
 version = '1.2.3'
-
-repositories {
-	mavenCentral()
-}

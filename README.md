@@ -26,6 +26,21 @@ buildscript {
 
 Then apply the individual plugins as needed.
 
+### Dependency repositories
+
+If settings declare no dependency repositories, `io.micronaut.build.shared.settings`
+adds the mirror followed by Maven Central. Set `mavenCentralMirrorUrl` to override
+the mirror. With no mirror configured, the plugin uses Maven Central directly
+and warns about rate limits. Use `micronautBuild.addSnapshotRepository()` to add
+Sonatype snapshots alongside the defaults.
+
+Micronaut builds should use the shared defaults and keep any custom dependency
+repositories under `dependencyResolutionManagement.repositories` in
+`settings.gradle(.kts)`. A custom list replaces the defaults, so include
+`mavenCentral()` to keep Maven Central dependencies available. With Gradle's
+default `PREFER_PROJECT` mode, a subproject's repository declarations replace the
+settings list for that project. Keep `pluginManagement.repositories` for plugin downloads.
+
 ## Available plugins
 
 ### Core plugins
@@ -43,6 +58,8 @@ Then apply the individual plugins as needed.
     * Configures a Micronaut AOT module project.
 * `io.micronaut.build.internal.base`
     * Applies the common Micronaut build extension.
+    * Apply `io.micronaut.build.shared.settings` for automatic dependency repositories,
+      or declare the repositories your build needs.
 * `io.micronaut.build.internal.base-module`
     * Configures a base Micronaut module project.
 * `io.micronaut.build.internal.binary-compatibility-check`
