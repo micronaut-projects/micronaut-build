@@ -174,21 +174,24 @@ class FindBaselineTaskTest extends Specification {
         def project = ProjectBuilder.builder().build()
         def task = registerTask(project, "io.micronaut", "micronaut-core", "/stale", fallback)
         task.configure { it.currentVersion.set(currentVersion) }
+        def fallbackRequests = { requests["${fallback}/io/micronaut/micronaut-core/maven-metadata.xml".toString()]?.get() ?: 0 }
+        int requestsBefore = fallbackRequests()
 
         when:
         task.get().execute()
 
         then:
         project.file("build/baseline.txt").text.trim() == expected
+        fallbackRequests() - requestsBefore == lookups
 
         where:
-        currentVersion   | fallback   | expected
-        '2.5.6-SNAPSHOT' | '/newer'   | '2.5.5' // the mirror lags behind
-        '2.5.6-SNAPSHOT' | '/failing' | '2.5.4' // the fallback cannot be checked
-        '2.5.6-SNAPSHOT' | '/missing' | '2.5.4'
-        '2.5.6-SNAPSHOT' | null       | '2.5.4'
-        '2.5.5-SNAPSHOT' | '/failing' | '2.5.4'
-        '2.6.0-SNAPSHOT' | '/failing' | '2.5.4'
+        currentVersion   | fallback   | expected | lookups
+        '2.5.6-SNAPSHOT' | '/newer'   | '2.5.5'  | 1 // the mirror lags behind
+        '2.5.6-SNAPSHOT' | '/failing' | '2.5.4'  | 3 // the fallback cannot be checked
+        '2.5.6-SNAPSHOT' | '/missing' | '2.5.4'  | 1
+        '2.5.6-SNAPSHOT' | null       | '2.5.4'  | 0
+        '2.5.5-SNAPSHOT' | '/failing' | '2.5.4'  | 0 // the mirror has the preceding patch
+        '2.6.0-SNAPSHOT' | '/failing' | '2.5.4'  | 0 // no preceding patch to expect
     }
 
     def "fails when neither repository provides a previous version"() {
