@@ -27,6 +27,7 @@ import org.gradle.api.provider.ProviderFactory;
 import org.gradle.api.tasks.CacheableTask;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.Internal;
+import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.OutputFile;
 import org.gradle.api.tasks.TaskAction;
 
@@ -37,7 +38,6 @@ import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.time.Duration;
 import java.util.List;
-import java.util.Optional;
 
 @CacheableTask
 public abstract class FindBaselineTask extends DefaultTask {
@@ -48,6 +48,17 @@ public abstract class FindBaselineTask extends DefaultTask {
 
     @Input
     public abstract Property<String> getBaseRepository();
+
+    /**
+     * The repository to look the Maven metadata up in when it does not exist
+     * in the {@link #getBaseRepository() base repository}. It is not used when
+     * the base repository fails for another reason.
+     *
+     * @return the URL of the fallback repository
+     */
+    @Input
+    @Optional
+    public abstract Property<String> getFallbackRepository();
 
     @Input
     public abstract Property<String> getGroupId();
@@ -70,16 +81,22 @@ public abstract class FindBaselineTask extends DefaultTask {
     @Internal
     protected Provider<byte[]> getMavenMetadata() {
         Provider<String> artifactPath = getGroupId().zip(getArtifactId(), (groupId, artifactId) -> groupId.replace('.', '/') + "/" + artifactId + "/maven-metadata.xml");
-        return getBaseRepository().zip(artifactPath, (baseUrl, path) -> {
-            String url = baseUrl + "/" + path ;
-            try {
-                return getDownloader().get()
-                    .fetchFromURL(new URI(url), getMaxAttempts().getOrElse(DEFAULT_MAX_ATTEMPTS), getRetryBackoff().getOrElse(DEFAULT_RETRY_BACKOFF))
-                    .orElse(EMPTY_BYTE_ARRAY);
-            } catch (URISyntaxException e) {
-                throw new GradleException("Invalid URI: " + url, e);
-            }
-        });
+        return getBaseRepository().zip(artifactPath, (baseUrl, path) ->
+            fetch(baseUrl, path)
+                .or(() -> java.util.Optional.ofNullable(getFallbackRepository().getOrNull()).flatMap(fallbackUrl -> fetch(fallbackUrl, path)))
+                .orElse(EMPTY_BYTE_ARRAY)
+        );
+    }
+
+    private java.util.Optional<byte[]> fetch(String repositoryUrl, String path) {
+        // some repositories, like Google's Maven Central mirror, do not find paths with a double slash
+        String url = repositoryUrl + (repositoryUrl.endsWith("/") ? "" : "/") + path;
+        try {
+            return getDownloader().get()
+                .fetchFromURL(new URI(url), getMaxAttempts().getOrElse(DEFAULT_MAX_ATTEMPTS), getRetryBackoff().getOrElse(DEFAULT_RETRY_BACKOFF));
+        } catch (URISyntaxException e) {
+            throw new GradleException("Invalid URI: " + url, e);
+        }
     }
 
     @Internal
@@ -117,7 +134,7 @@ public abstract class FindBaselineTask extends DefaultTask {
         byte[] metadata = getMavenMetadata().get();
         List<ComparableVersion> releases = MavenMetadataVersionHelper.findReleasesFrom(metadata);
         ComparableVersion current = VersionParser.parse(trimVersion());
-        Optional<ComparableVersion> previous = MavenMetadataVersionHelper.findPreviousReleaseFor(current, releases);
+        java.util.Optional<ComparableVersion> previous = MavenMetadataVersionHelper.findPreviousReleaseFor(current, releases);
         if (!previous.isPresent()) {
             throw new IllegalStateException("Could not find a previous version for " + current);
         }

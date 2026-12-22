@@ -23,6 +23,7 @@ import org.gradle.api.artifacts.repositories.ArtifactRepository;
 import org.gradle.api.initialization.Settings;
 import org.gradle.api.initialization.resolve.RepositoriesMode;
 import org.gradle.api.logging.Logging;
+import org.gradle.api.provider.ProviderFactory;
 
 import java.util.Collection;
 import java.util.List;
@@ -46,10 +47,7 @@ public class MicronautBuildSettingsPlugin implements Plugin<Settings> {
                 return;
             }
 
-            String configuredMirrorUrl = settings.getProviders().gradleProperty("mavenCentralMirrorUrl").getOrNull();
-            String mirrorUrl = configuredMirrorUrl == null || configuredMirrorUrl.isBlank()
-                ? DefaultVersions.MAVEN_CENTRAL_MIRROR_URL
-                : configuredMirrorUrl;
+            String mirrorUrl = mavenCentralMirrorUrl(settings.getProviders());
             if (mirrorUrl.isBlank()) {
                 Logging.getLogger(MicronautBuildSettingsPlugin.class).warn(
                     "No Maven Central mirror is configured. "
@@ -66,6 +64,20 @@ public class MicronautBuildSettingsPlugin implements Plugin<Settings> {
             "micronautDependencyRepositories",
             new SharedRepositories(management.getRepositoriesMode().get(), List.copyOf(management.getRepositories()))
         ));
+    }
+
+    /**
+     * Returns the URL of the Maven Central mirror: the {@code mavenCentralMirrorUrl} Gradle property,
+     * or the mirror published with the plugins if the property is missing or blank.
+     *
+     * @param providers the provider factory
+     * @return the mirror URL, blank if no mirror is configured
+     */
+    public static String mavenCentralMirrorUrl(ProviderFactory providers) {
+        String configuredMirrorUrl = providers.gradleProperty("mavenCentralMirrorUrl").getOrNull();
+        return configuredMirrorUrl == null || configuredMirrorUrl.isBlank()
+            ? DefaultVersions.MAVEN_CENTRAL_MIRROR_URL
+            : configuredMirrorUrl;
     }
 
     /**

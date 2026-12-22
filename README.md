@@ -34,6 +34,10 @@ the mirror. With no mirror configured, the plugin uses Maven Central directly
 and warns about rate limits. Use `micronautBuild.addSnapshotRepository()` to add
 Sonatype snapshots alongside the defaults.
 
+The binary compatibility check looks up the previous release in the same mirror,
+and in Maven Central if the mirror does not have the module yet. To use another
+repository, set `baseRepository` on the `findBaseline` task.
+
 Micronaut builds should use the shared defaults and keep any custom dependency
 repositories under `dependencyResolutionManagement.repositories` in
 `settings.gradle(.kts)`. A custom list replaces the defaults, so include

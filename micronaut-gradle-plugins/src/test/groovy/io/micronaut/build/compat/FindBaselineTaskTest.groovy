@@ -119,12 +119,90 @@ class FindBaselineTaskTest extends Specification {
         requests["/io/micronaut/absent/micronaut-absent/maven-metadata.xml"].get() == 1
     }
 
-    private TaskProvider<FindBaselineTask> registerTask(Project project, String groupId, String artifactId) {
+    def "does not add a second slash to a repository URL that ends in one"() {
+        given:
+        def project = ProjectBuilder.builder().build()
+        def task = registerTask(project, "io.micronaut", "micronaut-core", "/slash/")
+
+        when:
+        task.get().execute()
+
+        then:
+        requests["/slash/io/micronaut/micronaut-core/maven-metadata.xml"].get() == 1
+        project.file("build/baseline.txt").text.trim() == "2.5.5"
+    }
+
+    def "looks metadata missing from the base repository up in the fallback repository"() {
+        given:
+        def project = ProjectBuilder.builder().build()
+        def task = registerTask(project, "io.micronaut", "micronaut-core", "/lagging", "/central")
+
+        when:
+        task.get().execute()
+
+        then:
+        requests["/lagging/io/micronaut/micronaut-core/maven-metadata.xml"].get() == 1
+        requests["/central/io/micronaut/micronaut-core/maven-metadata.xml"].get() == 1
+        project.file("build/baseline.txt").text.trim() == "2.5.5"
+    }
+
+    def "does not use the fallback repository when the base repository #description"() {
+        given:
+        def project = ProjectBuilder.builder().build()
+        def task = registerTask(project, "io.micronaut", "micronaut-core", base, "/unused")
+
+        when:
+        Exception failure = null
+        try {
+            task.get().execute()
+        } catch (GradleException e) {
+            failure = e
+        }
+
+        then:
+        (failure != null) == fails
+        !requests.containsKey("/unused/io/micronaut/micronaut-core/maven-metadata.xml")
+
+        where:
+        description        | base       | fails
+        'has the metadata' | '/primary' | false
+        'keeps failing'    | '/failing' | true
+    }
+
+    def "uses #expectedBase and falls back to #expectedFallback with the mirror '#mirror'"() {
+        given:
+        def project = ProjectBuilder.builder().build()
+        def task = project.tasks.create("findBaseline", FindBaselineTask)
+
+        when:
+        MicronautBinaryCompatibilityPlugin.configureRepositories(task, project, mirror)
+
+        then:
+        task.baseRepository.get() == expectedBase
+        task.fallbackRepository.getOrNull() == expectedFallback
+
+        when:
+        task.baseRepository.set("https://private.example.com/maven2")
+
+        then:
+        !task.fallbackRepository.isPresent()
+
+        where:
+        mirror                               | expectedBase                         | expectedFallback
+        'https://mirror.example.com/maven2/' | 'https://mirror.example.com/maven2/' | 'https://repo1.maven.org/maven2'
+        ''                                   | 'https://repo1.maven.org/maven2'     | null
+        ' '                                  | 'https://repo1.maven.org/maven2'     | null
+    }
+
+    private TaskProvider<FindBaselineTask> registerTask(Project project, String groupId, String artifactId, String basePath = "", String fallbackPath = null) {
         def downloader = ExternalURLService.registerOn(project)
         def task = project.tasks.register("findBaseline", FindBaselineTask) { task ->
             task.groupId.set(groupId)
             task.artifactId.set(artifactId)
-            task.baseRepository.set("http://127.0.0.1:${mavenRepository.address.port}")
+            task.baseRepository.set("http://127.0.0.1:${mavenRepository.address.port}${basePath}")
+            if (fallbackPath != null) {
+                task.fallbackRepository.set("http://127.0.0.1:${mavenRepository.address.port}${fallbackPath}")
+            }
             task.currentVersion.set("2.5.6")
             task.maxAttempts.set(3)
             task.retryBackoff.set(Duration.ofMillis(10))
@@ -140,14 +218,15 @@ class FindBaselineTaskTest extends Specification {
         String path = exchange.requestURI.path
         int count = requests.computeIfAbsent(path, p -> new AtomicInteger()).incrementAndGet()
         try {
-            if (path == "/io/micronaut/broken/micronaut-broken/maven-metadata.xml"
+            if (path.startsWith("/failing/")
+                || path == "/io/micronaut/broken/micronaut-broken/maven-metadata.xml"
                 || (path == "/io/micronaut/flaky/micronaut-flaky/maven-metadata.xml" && count < 3)) {
                 exchange.sendResponseHeaders(503, -1)
             } else if (path == "/io/micronaut/flaky/micronaut-flaky/maven-metadata.xml") {
                 byte[] response = FindBaselineTaskTest.getResourceAsStream("/test-maven-metadata.xml").bytes
                 exchange.sendResponseHeaders(200, response.length)
                 exchange.responseBody.write(response)
-            } else if (exchange.requestMethod == "GET" && exchange.requestURI.path == "/io/micronaut/micronaut-core/maven-metadata.xml") {
+            } else if (exchange.requestMethod == "GET" && path in ["", "/slash", "/central", "/primary"].collect { it + "/io/micronaut/micronaut-core/maven-metadata.xml" }) {
                 byte[] response = FindBaselineTaskTest.getResourceAsStream("/test-maven-metadata.xml").bytes
                 exchange.responseHeaders.add("Content-Type", "application/xml; charset=utf-8")
                 exchange.sendResponseHeaders(200, response.length)

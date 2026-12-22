@@ -58,6 +58,8 @@ import static io.micronaut.build.MicronautPlugin.moduleNameOf;
  * modules.
  */
 public class MicronautBinaryCompatibilityPlugin implements Plugin<Project> {
+    static final String MAVEN_CENTRAL_URL = "https://repo1.maven.org/maven2";
+
     @Override
     public void apply(Project project) {
         project.getPlugins().apply(MicronautBuildExtensionPlugin.class);
@@ -258,12 +260,30 @@ public class MicronautBinaryCompatibilityPlugin implements Plugin<Project> {
             task.usesService(downloader);
             task.getDownloader().set(downloader);
             task.getMaxAttempts().convention(providers.gradleProperty("micronaut.build.findBaseline.maxAttempts").map(Integer::parseInt).orElse(FindBaselineTask.DEFAULT_MAX_ATTEMPTS));
-            task.getBaseRepository().convention("https://repo1.maven.org/maven2");
+            configureRepositories(task, project, MicronautBuildSettingsPlugin.mavenCentralMirrorUrl(providers));
             task.getGroupId().convention(providers.provider(() -> project.getGroup().toString()));
             task.getArtifactId().convention(providers.provider(() -> artifactIdOf(project)));
             task.getCurrentVersion().convention(providers.provider(() -> project.getVersion().toString()));
             task.getPreviousVersion().convention(project.getLayout().getBuildDirectory().file("baseline.txt"));
         });
+    }
+
+    /**
+     * Looks the baseline up in the mirror the shared settings declare. The mirror receives new releases hours after
+     * Maven Central, so a module missing from it is looked up in Maven Central, as Gradle does when it resolves
+     * dependencies. A build which sets another base repository gets no fallback.
+     */
+    static void configureRepositories(FindBaselineTask task, Project project, String mirrorUrl) {
+        if (mirrorUrl.isBlank()) {
+            task.getBaseRepository().convention(MAVEN_CENTRAL_URL);
+            return;
+        }
+        // like the settings plugin, accept a mirror relative to the root directory
+        String mirror = project.getRootProject().uri(mirrorUrl).toString();
+        task.getBaseRepository().convention(mirror);
+        task.getFallbackRepository().convention(
+            task.getBaseRepository().map(repository -> repository.equals(mirror) ? MAVEN_CENTRAL_URL : null)
+        );
     }
 
     private static String readBaseline(String baselineText) {
