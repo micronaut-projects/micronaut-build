@@ -174,15 +174,19 @@ class FindBaselineTaskTest extends Specification {
         def project = ProjectBuilder.builder().build()
         def task = registerTask(project, "io.micronaut", "micronaut-core", "/stale", fallback)
         task.configure { it.currentVersion.set(currentVersion) }
-        def fallbackRequests = { requests["${fallback}/io/micronaut/micronaut-core/maven-metadata.xml".toString()]?.get() ?: 0 }
-        int requestsBefore = fallbackRequests()
+        def metadata = "/io/micronaut/micronaut-core/maven-metadata.xml"
+        def expectedRequests = [("/stale" + metadata): 1]
+        if (lookups > 0) {
+            expectedRequests[fallback + metadata] = lookups
+        }
+        requests.clear()
 
         when:
         task.get().execute()
 
         then:
         project.file("build/baseline.txt").text.trim() == expected
-        fallbackRequests() - requestsBefore == lookups
+        requests.collectEntries { path, count -> [path, count.get()] } == expectedRequests
 
         where:
         currentVersion   | fallback   | expected | lookups
