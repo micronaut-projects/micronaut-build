@@ -169,6 +169,41 @@ class FindBaselineTaskTest extends Specification {
         'keeps failing'    | '/failing' | true
     }
 
+    def "finds #expected for #currentVersion when the base repository only lists 2.5.4 and the fallback is #fallback"() {
+        given:
+        def project = ProjectBuilder.builder().build()
+        def task = registerTask(project, "io.micronaut", "micronaut-core", "/stale", fallback)
+        task.configure { it.currentVersion.set(currentVersion) }
+
+        when:
+        task.get().execute()
+
+        then:
+        project.file("build/baseline.txt").text.trim() == expected
+
+        where:
+        currentVersion   | fallback   | expected
+        '2.5.6-SNAPSHOT' | '/newer'   | '2.5.5' // the mirror lags behind
+        '2.5.6-SNAPSHOT' | '/failing' | '2.5.4' // the fallback cannot be checked
+        '2.5.6-SNAPSHOT' | '/missing' | '2.5.4'
+        '2.5.6-SNAPSHOT' | null       | '2.5.4'
+        '2.5.5-SNAPSHOT' | '/failing' | '2.5.4'
+        '2.6.0-SNAPSHOT' | '/failing' | '2.5.4'
+    }
+
+    def "fails when neither repository provides a previous version"() {
+        given:
+        def project = ProjectBuilder.builder().build()
+        def task = registerTask(project, "io.micronaut", "micronaut-core", "/missing", "/failing")
+
+        when:
+        task.get().execute()
+
+        then:
+        GradleException e = thrown()
+        e.message.contains("/failing/io/micronaut/micronaut-core/maven-metadata.xml after 3 attempt(s)")
+    }
+
     def "uses #expectedBase and falls back to #expectedFallback with the mirror '#mirror'"() {
         given:
         def project = ProjectBuilder.builder().build()
@@ -226,9 +261,13 @@ class FindBaselineTaskTest extends Specification {
                 byte[] response = FindBaselineTaskTest.getResourceAsStream("/test-maven-metadata.xml").bytes
                 exchange.sendResponseHeaders(200, response.length)
                 exchange.responseBody.write(response)
-            } else if (exchange.requestMethod == "GET" && path in ["", "/slash", "/central", "/primary"].collect { it + "/io/micronaut/micronaut-core/maven-metadata.xml" }) {
+            } else if (exchange.requestMethod == "GET" && path in ["", "/slash", "/central", "/primary", "/newer"].collect { it + "/io/micronaut/micronaut-core/maven-metadata.xml" }) {
                 byte[] response = FindBaselineTaskTest.getResourceAsStream("/test-maven-metadata.xml").bytes
                 exchange.responseHeaders.add("Content-Type", "application/xml; charset=utf-8")
+                exchange.sendResponseHeaders(200, response.length)
+                exchange.responseBody.write(response)
+            } else if (path == "/stale/io/micronaut/micronaut-core/maven-metadata.xml") {
+                byte[] response = "<metadata><versioning><versions>\n<version>2.5.4</version>\n</versions></versioning></metadata>".bytes
                 exchange.sendResponseHeaders(200, response.length)
                 exchange.responseBody.write(response)
             } else {

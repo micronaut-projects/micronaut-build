@@ -37,7 +37,6 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.time.Duration;
-import java.util.List;
 
 @CacheableTask
 public abstract class FindBaselineTask extends DefaultTask {
@@ -50,15 +49,16 @@ public abstract class FindBaselineTask extends DefaultTask {
     public abstract Property<String> getBaseRepository();
 
     /**
-     * The repository to look the Maven metadata up in when it does not exist
-     * in the {@link #getBaseRepository() base repository}. It is not used when
-     * the base repository fails for another reason.
+     * The repository to look the previous version up in when the
+     * {@link #getBaseRepository() base repository} may lag behind: it has no
+     * previous version, or not the patch release preceding the current version.
+     * It is not used when the base repository fails.
      *
      * @return the URL of the fallback repository
      */
     @Input
     @Optional
-    public abstract Property<String> getFallbackRepository();
+    abstract Property<String> getFallbackRepository();
 
     @Input
     public abstract Property<String> getGroupId();
@@ -80,20 +80,21 @@ public abstract class FindBaselineTask extends DefaultTask {
 
     @Internal
     protected Provider<byte[]> getMavenMetadata() {
-        Provider<String> artifactPath = getGroupId().zip(getArtifactId(), (groupId, artifactId) -> groupId.replace('.', '/') + "/" + artifactId + "/maven-metadata.xml");
-        return getBaseRepository().zip(artifactPath, (baseUrl, path) ->
-            fetch(baseUrl, path)
-                .or(() -> java.util.Optional.ofNullable(getFallbackRepository().getOrNull()).flatMap(fallbackUrl -> fetch(fallbackUrl, path)))
-                .orElse(EMPTY_BYTE_ARRAY)
-        );
+        return getMavenMetadata(getBaseRepository());
     }
 
-    private java.util.Optional<byte[]> fetch(String repositoryUrl, String path) {
+    private Provider<byte[]> getMavenMetadata(Provider<String> repository) {
+        Provider<String> artifactPath = getGroupId().zip(getArtifactId(), (groupId, artifactId) -> groupId.replace('.', '/') + "/" + artifactId + "/maven-metadata.xml");
+        return repository.zip(artifactPath, this::fetch);
+    }
+
+    private byte[] fetch(String repositoryUrl, String path) {
         // some repositories, like Google's Maven Central mirror, do not find paths with a double slash
         String url = repositoryUrl + (repositoryUrl.endsWith("/") ? "" : "/") + path;
         try {
             return getDownloader().get()
-                .fetchFromURL(new URI(url), getMaxAttempts().getOrElse(DEFAULT_MAX_ATTEMPTS), getRetryBackoff().getOrElse(DEFAULT_RETRY_BACKOFF));
+                .fetchFromURL(new URI(url), getMaxAttempts().getOrElse(DEFAULT_MAX_ATTEMPTS), getRetryBackoff().getOrElse(DEFAULT_RETRY_BACKOFF))
+                .orElse(EMPTY_BYTE_ARRAY);
         } catch (URISyntaxException e) {
             throw new GradleException("Invalid URI: " + url, e);
         }
@@ -131,14 +132,46 @@ public abstract class FindBaselineTask extends DefaultTask {
 
     @TaskAction
     public void execute() throws IOException {
-        byte[] metadata = getMavenMetadata().get();
-        List<ComparableVersion> releases = MavenMetadataVersionHelper.findReleasesFrom(metadata);
         ComparableVersion current = VersionParser.parse(trimVersion());
-        java.util.Optional<ComparableVersion> previous = MavenMetadataVersionHelper.findPreviousReleaseFor(current, releases);
+        java.util.Optional<ComparableVersion> previous = findPrevious(getMavenMetadata(), current);
+        if (getFallbackRepository().isPresent() && mayMissNewerRelease(previous, current)) {
+            previous = findNewerPrevious(previous, current);
+        }
         if (!previous.isPresent()) {
             throw new IllegalStateException("Could not find a previous version for " + current);
         }
         Files.write(getPreviousVersion().get().getAsFile().toPath(), previous.get().toString().getBytes("UTF-8"));
+    }
+
+    private static java.util.Optional<ComparableVersion> findPrevious(Provider<byte[]> metadata, ComparableVersion current) {
+        return MavenMetadataVersionHelper.findPreviousReleaseFor(current, MavenMetadataVersionHelper.findReleasesFrom(metadata.get()));
+    }
+
+    /**
+     * Only a patch release tells which release should precede it: for any other version, trust the one that was found.
+     */
+    private static boolean mayMissNewerRelease(java.util.Optional<ComparableVersion> previous, ComparableVersion current) {
+        int patch = current.patch().orElse(0);
+        if (previous.isEmpty() || patch == 0) {
+            return previous.isEmpty();
+        }
+        ComparableVersion found = previous.get();
+        return !(found.major().equals(current.major()) && found.minor().equals(current.minor()) && found.patch().orElse(0) >= patch - 1);
+    }
+
+    private java.util.Optional<ComparableVersion> findNewerPrevious(java.util.Optional<ComparableVersion> previous, ComparableVersion current) {
+        try {
+            return findPrevious(getMavenMetadata(getFallbackRepository()), current)
+                .filter(candidate -> previous.isEmpty() || candidate.compareTo(previous.get()) > 0)
+                .or(() -> previous);
+        } catch (GradleException e) {
+            if (previous.isEmpty()) {
+                throw e;
+            }
+            // the preceding patch may never have been released, so this must not make every build depend on the fallback
+            getLogger().warn("Using {} as the baseline of {}, without checking for a newer release: {}", previous.get(), current, e.getMessage());
+            return previous;
+        }
     }
 
     private String trimVersion() {

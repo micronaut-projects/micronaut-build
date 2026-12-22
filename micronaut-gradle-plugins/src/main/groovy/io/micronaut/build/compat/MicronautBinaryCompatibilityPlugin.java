@@ -19,6 +19,7 @@ import io.micronaut.build.MicronautBuildExtension;
 import io.micronaut.build.MicronautBuildExtensionPlugin;
 import io.micronaut.build.MicronautBuildSettingsPlugin;
 import io.micronaut.build.MicronautPublishingPlugin;
+import io.micronaut.build.internal.MavenCentralMirror;
 import io.micronaut.build.pom.MicronautBomExtension;
 import io.micronaut.build.utils.ExternalURLService;
 import me.champeau.gradle.japicmp.JapicmpTask;
@@ -260,7 +261,7 @@ public class MicronautBinaryCompatibilityPlugin implements Plugin<Project> {
             task.usesService(downloader);
             task.getDownloader().set(downloader);
             task.getMaxAttempts().convention(providers.gradleProperty("micronaut.build.findBaseline.maxAttempts").map(Integer::parseInt).orElse(FindBaselineTask.DEFAULT_MAX_ATTEMPTS));
-            configureRepositories(task, project, MicronautBuildSettingsPlugin.mavenCentralMirrorUrl(providers));
+            configureRepositories(task, project, MavenCentralMirror.url(providers));
             task.getGroupId().convention(providers.provider(() -> project.getGroup().toString()));
             task.getArtifactId().convention(providers.provider(() -> artifactIdOf(project)));
             task.getCurrentVersion().convention(providers.provider(() -> project.getVersion().toString()));
@@ -270,8 +271,8 @@ public class MicronautBinaryCompatibilityPlugin implements Plugin<Project> {
 
     /**
      * Looks the baseline up in the mirror the shared settings declare. The mirror receives new releases hours after
-     * Maven Central, so a module missing from it is looked up in Maven Central, as Gradle does when it resolves
-     * dependencies. A build which sets another base repository gets no fallback.
+     * Maven Central, so a module or a preceding patch release missing from it is looked up in Maven Central.
+     * A build which sets another base repository gets no fallback.
      */
     static void configureRepositories(FindBaselineTask task, Project project, String mirrorUrl) {
         if (mirrorUrl.isBlank()) {
