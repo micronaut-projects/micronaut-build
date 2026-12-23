@@ -290,6 +290,10 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
             settingsFile << """
                 dependencyResolutionManagement {
                     repositoriesMode = RepositoriesMode.PREFER_PROJECT
+                    // The baseline only exists in the repository the test declares: do not ask remote ones for it.
+                    repositories.configureEach {
+                        content { excludeGroup("io.micronaut.project-template") }
+                    }
                 }
                 // These tests exercise projects that explicitly manage their own repositories.
                 gradle.beforeProject { p ->
