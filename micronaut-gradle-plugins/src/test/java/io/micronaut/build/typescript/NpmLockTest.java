@@ -157,6 +157,16 @@ class NpmLockTest {
     }
 
     @Test
+    void aPackageWithoutAVersionIsRefused() {
+        for (String version : List.of("", "\"version\": null, ", "\"version\": 1, ")) {
+            IllegalArgumentException failure = assertThrows(IllegalArgumentException.class, () -> lock("""
+                "node_modules/x": {%s"resolved": "https://registry.npmjs.org/x/-/x-1.0.0.tgz", "integrity": "sha512-AAAA"}
+                """.formatted(version)));
+            assertTrue(failure.getMessage().contains("pins no version for node_modules/x"), failure.getMessage());
+        }
+    }
+
+    @Test
     void aLockOfTheFirstVersionIsRefused() throws IOException {
         Path file = directory.resolve("package-lock.json");
         Files.writeString(file, "{\"lockfileVersion\": 1, \"dependencies\": {}}");

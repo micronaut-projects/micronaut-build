@@ -33,6 +33,7 @@ import org.gradle.api.attributes.Category;
 import org.gradle.api.attributes.LibraryElements;
 import org.gradle.api.attributes.Usage;
 import org.gradle.api.file.ConfigurableFileCollection;
+import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.SourceDirectorySet;
 import org.gradle.api.plugins.ExtensionAware;
 import org.gradle.api.plugins.JavaPlugin;
@@ -48,6 +49,8 @@ import org.gradle.jvm.toolchain.JavaLauncher;
 import org.gradle.jvm.toolchain.JavaToolchainService;
 
 import java.util.List;
+import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 
 /**
  * Adds TypeScript support to a project: every source set gets a {@code src/<sourceSet>/typescript} directory, whose
@@ -217,9 +220,11 @@ public class MicronautTypeScriptPlugin implements Plugin<Project> {
             task.getWorkDir().convention(buildDirectory.dir("typescript/" + name));
         });
         project.getTasks().named(sourceSet.getClassesTaskName(), task -> task.dependsOn(compile));
-        // among the classes of the source set, so that a test written in TypeScript is found as one written in Java is
+        // Among the classes of the source set, so that a test written in TypeScript is found as one written in Java
+        // is. Where the task is skipped, what an earlier build with a compiler wrote is no part of this one.
         if (sourceSet.getOutput().getClassesDirs() instanceof ConfigurableFileCollection classesDirs) {
-            classesDirs.from(compile.flatMap(TypeScriptCompile::getDestinationDir));
+            var tsc = extension.getTsc();
+            classesDirs.from(outputWhere(project, compile, TypeScriptCompile::getDestinationDir, tsc::isPresent));
         } else {
             throw new IllegalStateException("Unexpected type of the class directories: " + sourceSet.getOutput().getClassesDirs().getClass());
         }
@@ -274,15 +279,30 @@ public class MicronautTypeScriptPlugin implements Plugin<Project> {
         var modules = project.getTasks().register(PACKAGE_NPM_MODULES_TASK_NAME, PackageNpmModules.class, task -> {
             task.setDescription("Writes the modules of the npm packages of the tests where the TypeScript run time finds them.");
             configureTool(project, extension, compilerClasspath, task);
-            var nodeModules = extension.getNodeModules();
-            var packages = extension.getNpmModules();
             task.onlyIf("npm packages are named and installed (-P" + PROVISION_PROPERTY + ")",
-                unused -> nodeModules.isPresent() && !packages.get().isEmpty());
-            task.getPackages().convention(packages);
+                unused -> packagesAreNamed(extension));
+            task.getPackages().convention(extension.getNpmModules());
             task.getDestinationDir().convention(project.getLayout().getBuildDirectory().dir("npm-modules"));
         });
         project.getDependencies().add(JavaPlugin.TEST_RUNTIME_ONLY_CONFIGURATION_NAME,
-            project.files(modules.flatMap(PackageNpmModules::getDestinationDir)));
+            outputWhere(project, modules, PackageNpmModules::getDestinationDir, () -> packagesAreNamed(extension)));
+    }
+
+    private static boolean packagesAreNamed(MicronautTypeScriptExtension extension) {
+        return extension.getNodeModules().isPresent() && !extension.getNpmModules().get().isEmpty();
+    }
+
+    /**
+     * Returns the output directory of a task that is skipped under some condition: nothing where it is, since the
+     * directory then has what an earlier build wrote, or does not exist.
+     */
+    private static <T extends Task> ConfigurableFileCollection outputWhere(Project project,
+                                                                           TaskProvider<T> task,
+                                                                           Function<T, DirectoryProperty> output,
+                                                                           BooleanSupplier runs) {
+        return project.files(project.provider(() -> runs.getAsBoolean()
+            ? List.of(output.apply(task.get()).getLocationOnly())
+            : List.of())).builtBy(task);
     }
 
     private static void configureTool(Project project, MicronautTypeScriptExtension extension, Configuration compilerClasspath, AbstractTypeScriptTask task) {

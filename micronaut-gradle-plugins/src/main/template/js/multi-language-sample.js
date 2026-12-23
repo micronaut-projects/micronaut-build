@@ -217,6 +217,32 @@ function postProcessCodeBlocks() {
                 el.classList.remove("hidden");
             }
         });
+
+        showTextOfLanguage(languageId);
+    }
+
+    // Text marked for some languages, with a role such as [.lang-typescript], is shown to the readers of those alone.
+    // Where the page has no sample to select any of them with, a reader could not get to it, and it stays.
+    function showTextOfLanguage(languageId) {
+        var selectable = [].slice.call(document.querySelectorAll(".multi-language-selector .language-option")).map(function (optionEl) {
+            return optionEl.getAttribute("data-lang");
+        });
+        [].slice.call(document.querySelectorAll("[class*='lang-']")).forEach(function (el) {
+            var languages = MICRONAUT_SUPPORTED_LANGS.filter(function (lang) {
+                return el.classList.contains("lang-" + lang);
+            });
+            if (languages.length === 0 || el.classList.contains("multi-language-text")) {
+                return;
+            }
+            var reachable = languages.some(function (lang) {
+                return selectable.indexOf(lang) > -1;
+            });
+            if (reachable && languages.indexOf(languageId) === -1) {
+                el.classList.add("hidden");
+            } else {
+                el.classList.remove("hidden");
+            }
+        });
     }
 
     function ensureMultiLanguageSampleSectionsHydrated(languageId, buildId, configId) {

@@ -218,6 +218,20 @@ tasks.withType(PublishGuideTask).configureEach {
 }
 ```
 
+### Text for some languages
+
+A block with a role such as `[.lang-typescript]` is shown only to the readers of that language, and one with
+`[.lang-java.lang-kotlin.lang-groovy]` to those of the three:
+
+```asciidoc
+[.lang-typescript]
+An interface of TypeScript that has only methods is a bean type.
+```
+
+In the guide of all languages it follows the language that is selected in the samples, and it is always shown where no
+sample of the page has any of its languages. The guides of one language, such as `publishGuideTypescript`, show the
+blocks of their language.
+
 ### TypeScript support
 
 The `io.micronaut.build.internal.typescript` plugin compiles those sources with the TypeScript compiler of Micronaut

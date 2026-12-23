@@ -106,6 +106,73 @@ class TypeScriptCompileFunctionalTest extends AbstractFunctionalTest {
         file("build/npm-modules/packaged.txt").text == "${path('build/typescript-tools/node_modules')} vitest"
     }
 
+    def "a package below another that changes compiles and packages again"() {
+        given: 'packages whose description at the top stays as it is'
+        file("node_modules/.package-lock.json").text = '{"packages": {"node_modules/vitest/node_modules/chai": {"version": "1.0.0"}}}'
+        run 'testClasses', 'packageNpmModules', *tools()
+
+        when:
+        file("node_modules/.package-lock.json").text = '{"packages": {"node_modules/vitest/node_modules/chai": {"version": "1.0.1"}}}'
+        run 'testClasses', 'packageNpmModules', *tools()
+
+        then:
+        result.task(':compileTypeScript').outcome == TaskOutcome.SUCCESS
+        result.task(':packageNpmModules').outcome == TaskOutcome.SUCCESS
+    }
+
+    def "a build without a compiler has nothing of an earlier one that had it"() {
+        given:
+        buildFile << """
+            tasks.register('testClasspath') {
+                def classpath = sourceSets.test.runtimeClasspath
+                doLast { println "test class path: " + classpath.files.name }
+            }
+        """
+
+        when:
+        run 'jar', 'testClasses', 'packageNpmModules', 'testClasspath', *tools()
+
+        then:
+        jarEntries().contains("compiled.properties")
+        outputContains("npm-modules")
+
+        when: 'no packages are named'
+        buildFile << "micronautBuild.typescript.npmModules = []\n"
+        run 'packageNpmModules', 'testClasspath', *tools()
+
+        then:
+        result.task(':packageNpmModules').outcome == TaskOutcome.SKIPPED
+        outputDoesNotContain("npm-modules")
+
+        when: 'no compiler is'
+        run 'jar', 'testClasspath'
+
+        then:
+        !jarEntries().contains("compiled.properties")
+        jarEntries().contains("example/Helper.class")
+    }
+
+    def "a test written in TypeScript is found, and its failure is one of the check of the workflow"() {
+        given:
+        file("src/test/typescript/example/failing.test.ts").text = "test('fails', () => {});"
+        buildFile << """
+            dependencies {
+                testImplementation files(${junit()})
+            }
+            // as the convention plugins do
+            tasks.named('test') {
+                useJUnitPlatform()
+            }
+        """
+
+        when:
+        fails 'typescriptCheck', *tools()
+
+        then:
+        result.task(':test').outcome == TaskOutcome.FAILED
+        file("build/test-results/test/TEST-example.FailingTest.xml").text.contains("the test of the TypeScript sources")
+    }
+
     def "without a compiler nothing is compiled, and the check of the workflow fails"() {
         when:
         run 'check'
@@ -127,6 +194,18 @@ class TypeScriptCompileFunctionalTest extends AbstractFunctionalTest {
         ["-Pmicronaut.typescript.tsc=${path('tools/tsc')}".toString(), "-Pmicronaut.typescript.node-modules=${path('node_modules')}".toString()]
     }
 
+    private List<String> jarEntries() {
+        new java.util.zip.ZipFile(file("build/libs/typescript-sources.jar")).withCloseable { it.entries()*.name }
+    }
+
+    // the libraries this test runs with, for one that runs without a repository
+    private static String junit() {
+        System.getProperty("java.class.path").split(File.pathSeparator)
+            .findAll { new File(it).name =~ /^(junit-|opentest4j|apiguardian|jspecify)/ }
+            .collect { "'" + it.replace('\\', '/') + "'" }
+            .join(", ")
+    }
+
     private String path(String child) {
         testDirectory.toRealPath().resolve(child).toString()
     }
@@ -146,13 +225,28 @@ class TypeScriptCompileFunctionalTest extends AbstractFunctionalTest {
             plugins {
                 id 'java-library'
             }
+            dependencies {
+                compileOnly files(${junit()})
+            }
         """
+        file("fake-compiler/src/main/java/example/FailingTest.java") << '''
+            package example;
+
+            public class FailingTest {
+                @org.junit.jupiter.api.Test
+                void fails() {
+                    throw new AssertionError("the test of the TypeScript sources");
+                }
+            }
+        '''
         file("fake-compiler/src/main/java/io/micronaut/typescript/tool/TypeScriptCompile.java") << '''
             package io.micronaut.typescript.tool;
 
             import java.io.File;
+            import java.io.InputStream;
             import java.nio.file.Files;
             import java.nio.file.Path;
+            import java.nio.file.StandardCopyOption;
             import java.util.ArrayList;
             import java.util.HashMap;
             import java.util.List;
@@ -185,6 +279,13 @@ class TypeScriptCompileFunctionalTest extends AbstractFunctionalTest {
                     }
                     lines.add("files=" + String.join(",", files));
                     Files.write(Path.of(named.get("--output"), "compiled.properties"), lines);
+                    if (files.contains("example/failing.test.ts")) {
+                        try (InputStream test = TypeScriptCompile.class.getResourceAsStream("/example/FailingTest.class")) {
+                            Path target = Path.of(named.get("--output"), "example/FailingTest.class");
+                            Files.createDirectories(target.getParent());
+                            Files.copy(test, target, StandardCopyOption.REPLACE_EXISTING);
+                        }
+                    }
                 }
             }
         '''

@@ -79,6 +79,7 @@ class ProvisionTypeScriptToolsFunctionalTest extends AbstractFunctionalTest {
         then:
         result.task(TASK).outcome == TaskOutcome.SUCCESS
         filesBelow(nodeModules) == [
+                ".package-lock.json",
                 "@typescript/typescript-linux-x64/lib/tsc",
                 "@typescript/typescript-linux-x64/package.json",
                 "chai/lib/chai/assert.js",
@@ -206,6 +207,35 @@ class ProvisionTypeScriptToolsFunctionalTest extends AbstractFunctionalTest {
 
         where:
         address << ["file:///etc/hosts", "http://registry.example/local/-/local-1.0.0.tgz"]
+    }
+
+    def "a redirect is followed under the same rule"() {
+        given:
+        registry.serve("/moved.tgz", chaiTarball)
+        registry.redirect(chai, "/moved.tgz")
+
+        when:
+        provision()
+
+        then:
+        nodeModules.resolve("chai/lib/chai/assert.js").text == "export const assert = 1;\n"
+        registry.requests().contains("/moved.tgz")
+
+        when:
+        nodeModules.toFile().deleteDir()
+        tarballs.toFile().deleteDir()
+        registry.redirect(chai, location)
+        failsToProvision()
+
+        then:
+        errorOutputContains(message)
+        filesBelow(nodeModules).empty
+
+        where:
+        location                               | message
+        "http://registry.example/chai.tgz"     | "Refusing to download chai 6.3.0 from http://registry.example/chai.tgz"
+        "file:///etc/hosts"                    | "Refusing to download chai 6.3.0 from file:///etc/hosts"
+        "/chai/-/chai-6.3.0.tgz"               | "more than 5 redirects"
     }
 
     def "a platform the lock has no compiler for fails the task"() {

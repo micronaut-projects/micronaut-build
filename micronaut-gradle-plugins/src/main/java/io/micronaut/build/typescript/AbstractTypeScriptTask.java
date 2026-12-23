@@ -61,8 +61,9 @@ public abstract class AbstractTypeScriptTask extends DefaultTask {
     public abstract Property<JavaLauncher> getJavaLauncher();
 
     /**
-     * What tells one installation of npm packages from another where the directory is the same: the description of
-     * each package, and the file a package manager keeps in the directory.
+     * What tells one installation of npm packages from another where the directory is the same: the file a package
+     * manager keeps in the directory, which pins every package however deep it is, and the description of each
+     * package at the top.
      *
      * @return The files that say what is installed
      */

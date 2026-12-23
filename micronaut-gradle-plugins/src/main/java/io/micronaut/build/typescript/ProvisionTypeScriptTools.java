@@ -35,6 +35,7 @@ import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.work.DisableCachingByDefault;
 
+import javax.annotation.Nullable;
 import javax.inject.Inject;
 import java.io.File;
 import java.io.IOException;
@@ -65,8 +66,14 @@ import java.util.zip.ZipFile;
 public abstract class ProvisionTypeScriptTools extends DefaultTask {
 
     private static final int ATTEMPTS = 3;
+    private static final int REDIRECTS = 5;
     private static final int CONNECT_TIMEOUT = 30_000;
     private static final int READ_TIMEOUT = 120_000;
+
+    /**
+     * The lock npm keeps in {@code node_modules}, of what is installed there.
+     */
+    private static final String INSTALLED_LOCK = ".package-lock.json";
 
     /**
      * The lock a TypeScript compiler of Micronaut carries: it pins the release of the native compiler it is written
@@ -184,6 +191,8 @@ public abstract class ProvisionTypeScriptTools extends DefaultTask {
         for (NpmLock.Package pkg : packages) {
             unpack(tarballs.resolve(pkg.tarballName()).toFile(), new File(nodeModules, pkg.directory()));
         }
+        // as npm keeps it: it says what is installed, down to the packages of packages, to the tasks that read them
+        Files.copy(lockFile.toPath(), nodeModules.toPath().resolve(INSTALLED_LOCK), StandardCopyOption.REPLACE_EXISTING);
         getLogger().lifecycle("Provisioned the TypeScript compiler and {} npm packages for {} in {}",
             packages.size() - 1, platform, nodeModules);
     }
@@ -234,7 +243,7 @@ public abstract class ProvisionTypeScriptTools extends DefaultTask {
         IOException failure = null;
         for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
             try {
-                download(address, partial);
+                download(address, partial, pkg);
                 failure = null;
                 break;
             } catch (RefusedDownload e) {
@@ -284,14 +293,32 @@ public abstract class ProvisionTypeScriptTools extends DefaultTask {
         }
     }
 
-    private static void download(URI address, Path target) throws IOException {
+    private static void download(URI address, Path target, NpmLock.Package pkg) throws IOException {
+        URI current = address;
+        for (int redirects = 0; redirects <= REDIRECTS; redirects++) {
+            refuseInsecure(current, pkg);
+            current = request(current, target);
+            if (current == null) {
+                return;
+            }
+        }
+        throw new RefusedDownload("more than " + REDIRECTS + " redirects");
+    }
+
+    // Downloads what an address has, or returns the address it redirects to
+    @Nullable
+    private static URI request(URI address, Path target) throws IOException {
         URLConnection connection = address.toURL().openConnection();
         try {
             connection.setConnectTimeout(CONNECT_TIMEOUT);
             connection.setReadTimeout(READ_TIMEOUT);
             if (connection instanceof HttpURLConnection http) {
-                // it follows a redirect to the scheme it has alone, so https stays https
+                http.setInstanceFollowRedirects(false);
                 int status = http.getResponseCode();
+                String location = http.getHeaderField("Location");
+                if (status > 300 && status < 400 && location != null) {
+                    return redirected(address, location);
+                }
                 if (status >= 400 && status < 500 && status != 408 && status != 429) {
                     throw new RefusedDownload("HTTP status " + status);
                 }
@@ -302,10 +329,19 @@ public abstract class ProvisionTypeScriptTools extends DefaultTask {
             try (InputStream in = connection.getInputStream()) {
                 Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
             }
+            return null;
         } finally {
             if (connection instanceof HttpURLConnection http) {
                 http.disconnect();
             }
+        }
+    }
+
+    private static URI redirected(URI address, String location) throws RefusedDownload {
+        try {
+            return address.resolve(location);
+        } catch (IllegalArgumentException e) {
+            throw new RefusedDownload("a redirect to " + location + ", which is no address");
         }
     }
 

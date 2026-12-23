@@ -54,6 +54,8 @@ dependencies {
     }
 
     testImplementation(libs.typesafe.config)
+    // runs the script of the guides in a page
+    testImplementation(libs.htmlunit)
     testRuntimeOnly(gradleApi())
 
 }
