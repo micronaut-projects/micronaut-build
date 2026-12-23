@@ -3,8 +3,8 @@ package io.micronaut.build.pom
 import groovy.transform.CompileStatic
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
+import org.gradle.api.file.Directory
 import org.gradle.api.file.DirectoryProperty
-import org.gradle.api.file.ProjectLayout
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
@@ -27,6 +27,8 @@ import static org.gradle.language.base.plugins.LifecycleBasePlugin.VERIFICATION_
 @CompileStatic
 @CacheableTask
 abstract class PomChecker extends DefaultTask {
+    private final Directory projectDirectory = project.layout.projectDirectory
+
     /**
      * The repositories to search, in order. Each one is either a URL or a path, and a relative
      * path is resolved against the project directory. Local repositories should be relative, so
@@ -64,9 +66,6 @@ abstract class PomChecker extends DefaultTask {
 
     @Inject
     abstract WorkerExecutor getWorkerExecutor()
-
-    @Inject
-    abstract ProjectLayout getProjectLayout()
 
     PomChecker() {
         description = "Verifies a POM file"
@@ -186,7 +185,7 @@ abstract class PomChecker extends DefaultTask {
         } catch (URISyntaxException ignored) {
             // not a URL, so it's a path
         }
-        projectLayout.projectDirectory.file(repository).asFile.toURI().toString()
+        projectDirectory.file(repository).asFile.toURI().toString()
     }
 
     /**

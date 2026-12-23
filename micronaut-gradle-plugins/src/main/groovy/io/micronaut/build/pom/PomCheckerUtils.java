@@ -25,6 +25,7 @@ import org.gradle.api.provider.Provider;
 import org.gradle.api.provider.ProviderFactory;
 import org.gradle.api.publish.PublishingExtension;
 import org.gradle.api.publish.maven.tasks.GenerateMavenPom;
+import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskContainer;
 import org.gradle.api.tasks.TaskProvider;
 
@@ -51,6 +52,13 @@ public abstract class PomCheckerUtils {
                     repoUrl = project.relativePath(repoUrl);
                 } catch(IllegalArgumentException ignored) {}
                 task.getRepositories().add(repoUrl);
+                if ("file".equalsIgnoreCase(mavenRepository.getUrl().getScheme())) {
+                    // the result depends on what was published locally, so it must not be reused when that changes
+                    task.getInputs()
+                            .files(project.fileTree(mavenRepository.getUrl(), tree -> tree.include("**/*.pom", "**/maven-metadata.xml")))
+                            .withPropertyName("buildRepositoryPoms")
+                            .withPathSensitivity(PathSensitivity.RELATIVE);
+                }
             }
             MicronautBuildSettingsPlugin.effectiveRepositories(project).forEach(r -> {
                 if (r instanceof MavenArtifactRepository) {
