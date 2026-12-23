@@ -47,7 +47,7 @@ public abstract class PomCheckerUtils {
             if (repo instanceof MavenArtifactRepository mavenRepository) {
                 String repoUrl = mavenRepository.getUrl().toString();
                 try {
-                    // try to relativize to allow cache relocatability
+                    // try to relativize to allow cache relocatability, the task resolves it against the project directory
                     repoUrl = project.relativePath(repoUrl);
                 } catch(IllegalArgumentException ignored) {}
                 task.getRepositories().add(repoUrl);

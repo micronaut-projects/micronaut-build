@@ -4,6 +4,7 @@ import groovy.transform.CompileStatic
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.ProjectLayout
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
@@ -26,6 +27,11 @@ import static org.gradle.language.base.plugins.LifecycleBasePlugin.VERIFICATION_
 @CompileStatic
 @CacheableTask
 abstract class PomChecker extends DefaultTask {
+    /**
+     * The repositories to search, in order. Each one is either a URL or a path, and a relative
+     * path is resolved against the project directory. Local repositories should be relative, so
+     * that the location of the build isn't part of the build cache key.
+     */
     @Input
     abstract ListProperty<String> getRepositories()
 
@@ -59,6 +65,9 @@ abstract class PomChecker extends DefaultTask {
     @Inject
     abstract WorkerExecutor getWorkerExecutor()
 
+    @Inject
+    abstract ProjectLayout getProjectLayout()
+
     PomChecker() {
         description = "Verifies a POM file"
         group = VERIFICATION_GROUP
@@ -83,6 +92,7 @@ abstract class PomChecker extends DefaultTask {
         def queue = new ArrayDeque<List<Object>>()
         queue.add([coordinates[0], coordinates[1], coordinates[2], pomFile.get().asFile, pomCoordinates.get()] as List<Object>)
         def workQueue = workerExecutor.noIsolation()
+        List<String> repositoryUrls = repositories.get().collect { resolveRepository(it) }
         Set<String> seen = []
         while (!queue.isEmpty()) {
             List<File> reports = []
@@ -95,7 +105,7 @@ abstract class PomChecker extends DefaultTask {
                         params.groupId.set((String) group)
                         params.artifactId.set((String) artifact)
                         params.version.set((String) version)
-                        params.repositories.set(repositories)
+                        params.repositories.set(repositoryUrls)
                         params.getDependencyPath().set((String) path)
                         def reportFile = reportDirectory.file("${group}-${artifact}-${version}.json")
                         reports.add(reportFile.get().asFile)
@@ -160,6 +170,23 @@ abstract class PomChecker extends DefaultTask {
             }
             throw new GradleException("POM verification failed. See report in ${reportFile}")
         }
+    }
+
+    /**
+     * Resolves a repository path against the project directory. This can't be left to the worker,
+     * because its working directory isn't the project directory.
+     * @param repository the URL or path of a repository
+     * @return the URL of the repository
+     */
+    private String resolveRepository(String repository) {
+        try {
+            if (new URI(repository).scheme != null) {
+                return repository
+            }
+        } catch (URISyntaxException ignored) {
+            // not a URL, so it's a path
+        }
+        projectLayout.projectDirectory.file(repository).asFile.toURI().toString()
     }
 
     /**
