@@ -100,6 +100,8 @@ settings list for that project. Keep `pluginManagement.repositories` for plugin 
       `micronaut.sonar.excludeSyncedCiTooling=true` in `gradle.properties`. Scanner
       exclusions override UI values, so keep the complete list in the build when
       opting in, or configure `.github/**` in the SonarQube UI.
+* `io.micronaut.build.internal.scala`
+    * Compiles Scala 3 sources with the Micronaut Scala compiler plugin. See [Scala support](#scala-support).
 * `io.micronaut.build.internal.typescript`
     * Adds TypeScript support: every source set gets a `src/<sourceSet>/typescript` source directory compiled by a
       `compile<SourceSet>TypeScript` task (`compileTypeScript` for `main`) into the source set output.
@@ -117,6 +119,50 @@ settings list for that project. Keep `pluginManagement.repositories` for plugin 
     * Configures Kotlin annotation processing with KAPT.
 * `io.micronaut.build.internal.kotlin-ksp`
     * Configures Kotlin symbol processing with KSP.
+
+### Scala support
+
+The `io.micronaut.build.internal.scala` plugin compiles Scala 3 sources with the compiler plugin of
+[Micronaut Scala](https://github.com/micronaut-projects/micronaut-scala). It is typically applied to a
+`test-suite-scala` project so that the user guide can include Scala snippets next to the ones in the other languages:
+
+```groovy
+plugins {
+    id("io.micronaut.build.internal.convention-test-library")
+    id("io.micronaut.build.internal.scala")
+}
+```
+
+The versions come from the version catalog (or the `scalaVersion` and `micronautScalaVersion` properties):
+
+```toml
+[versions]
+scala = "3.9.0"
+micronaut-scala = "1.0.0-M3"
+```
+
+The compiler plugin is published for exact Scala versions, so both have to be updated together when Micronaut Scala
+moves to another Scala version. The plugin adds the Scala library to `implementation`, the compiler plugin to
+`scalaCompilerPlugins` and `micronaut-runtime-scala` to `runtimeOnly`.
+
+The compiler plugin loads the visitors of annotation processors from the classpath of the Scala compiler. Each source
+set has a configuration for them, which adds the processors with their runtime dependencies:
+
+```groovy
+dependencies {
+    testScalaAnnotationProcessor(projects.micronautValidationProcessor)
+}
+```
+
+A build which provides the Micronaut Scala dependencies itself sets an empty version:
+
+```groovy
+micronautBuild {
+    scala {
+        micronautScalaVersion = ""
+    }
+}
+```
 
 ### Python support
 
