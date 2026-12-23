@@ -45,6 +45,8 @@ import java.util.List;
 public class MicronautScalaPlugin implements Plugin<Project> {
     public static final String SCALA_EXTENSION_NAME = "scala";
 
+    private static final String PROCESSORS = "scalaAnnotationProcessor";
+    private static final String GLOBAL_BOMS = "globalBoms";
     private static final String PROCESSOR_CLASSPATH = "scalaProcessorClasspath";
     private static final String MICRONAUT_SCALA_GROUP = "io.micronaut.scala";
     /**
@@ -107,8 +109,8 @@ public class MicronautScalaPlugin implements Plugin<Project> {
      * The compiler plugin loads the type element visitors of annotation processors from the classpath of the Scala
      * compiler. They need their runtime dependencies there, and are found through {@code META-INF/services}, which
      * only the jar of a project has, not its classes directory. A visitor which can't be loaded is skipped without an
-     * error. The jars are added to the compile classpath of the source set and don't replace it, because the runtime
-     * variant of a library lacks its {@code compileOnlyApi} dependencies.
+     * error. The processors have a configuration of their own, so that the runtime dependencies of the libraries on
+     * the compile classpath stay hidden from Scala sources, as they are from Java sources.
      *
      * @param project the project
      */
@@ -116,11 +118,18 @@ public class MicronautScalaPlugin implements Plugin<Project> {
         var objects = project.getObjects();
         project.getExtensions().getByType(SourceSetContainer.class).configureEach(sourceSet -> {
             var compileClasspath = project.getConfigurations().named(sourceSet.getCompileClasspathConfigurationName());
+            var processors = project.getConfigurations().create(sourceSet.getTaskName(null, PROCESSORS), conf -> {
+                conf.setDescription("The annotation processors whose type element visitors process the " + sourceSet.getName() + " Scala sources.");
+                conf.setCanBeConsumed(false);
+                conf.setCanBeResolved(false);
+            });
+            // The versions of the Micronaut BOM, as for the annotation processors of Java sources
+            project.getConfigurations().matching(conf -> conf.getName().equals(GLOBAL_BOMS)).all(processors::extendsFrom);
             var processorClasspath = project.getConfigurations().register(sourceSet.getTaskName(null, PROCESSOR_CLASSPATH), conf -> {
-                conf.setDescription("The runtime jars of the annotation processors on the compile classpath of the " + sourceSet.getName() + " Scala sources.");
+                conf.setDescription("The runtime jars of the annotation processors of the " + sourceSet.getName() + " Scala sources.");
                 conf.setCanBeConsumed(false);
                 conf.setCanBeResolved(true);
-                conf.extendsFrom(compileClasspath.get());
+                conf.extendsFrom(processors);
                 conf.shouldResolveConsistentlyWith(compileClasspath.get());
                 conf.attributes(attributes -> {
                     attributes.attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.class, Category.LIBRARY));

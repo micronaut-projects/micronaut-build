@@ -118,6 +118,20 @@ class MicronautScalaPluginSpec extends Specification {
         "testScalaProcessorClasspath" | Usage.JAVA_RUNTIME
     }
 
+    def "annotation processors have the versions of the Micronaut BOM: #configuration"() {
+        given:
+        def project = projectWith(scalaVersion: "3.9.0", micronautScalaVersion: "1.0.0-M3")
+
+        when:
+        def boms = project.configurations.create("globalBoms")
+
+        then:
+        boms in project.configurations.getByName(configuration).extendsFrom
+
+        where:
+        configuration << ["scalaAnnotationProcessor", "testScalaAnnotationProcessor"]
+    }
+
     private static List<String> releaseArguments(Project project, String task) {
         project.tasks.named(task, ScalaCompile).get().scalaCompileOptions.additionalParameters.findAll { it.startsWith("-release") }
     }

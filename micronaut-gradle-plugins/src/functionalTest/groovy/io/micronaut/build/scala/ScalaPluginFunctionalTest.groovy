@@ -87,11 +87,11 @@ class ScalaPluginFunctionalTest extends AbstractFunctionalTest {
         }
     }
 
-    def "runs the visitor of a processor in the same build, and keeps the compile-only API of libraries"() {
+    def "runs the visitor of a processor in the same build, and gives Scala sources the compile classpath of Java sources"() {
         given:
         settingsFile << '''
             rootProject.name = 'test-suite-scala'
-            include 'processor', 'processor-support', 'signatures'
+            include 'processor', 'processor-support', 'library', 'library-support', 'signatures'
         '''
         file("gradle/libs.versions.toml") << '''
             [versions]
@@ -108,8 +108,9 @@ class ScalaPluginFunctionalTest extends AbstractFunctionalTest {
             }
 
             dependencies {
-                testCompileOnly project(':processor')
-                // JUnit loads the classes of the test, which are compiled against the compile-only API of the processor
+                testScalaAnnotationProcessor project(':processor')
+                testImplementation project(':library')
+                // JUnit loads the classes of the test, which are compiled against the compile-only API of the library
                 testRuntimeOnly project(':signatures')
                 testImplementation 'io.micronaut:micronaut-context:5.2.26'
                 testImplementation 'org.junit.jupiter:junit-jupiter:6.1.3'
@@ -119,9 +120,30 @@ class ScalaPluginFunctionalTest extends AbstractFunctionalTest {
             tasks.withType(Test).configureEach {
                 useJUnitPlatform()
             }
+
+            def scalaClasspath = tasks.named('compileTestScala').map { it.classpath }
+            tasks.register('checkClasspath') {
+                inputs.files(scalaClasspath)
+                doLast {
+                    def paths = inputs.files*.path
+                    assert paths.any { it.contains('processor-support') }
+                    assert !paths.any { it.contains('library-support') }
+                }
+            }
         '''.replace('REPOSITORIES', REPOSITORIES)
         file("signatures/build.gradle") << "plugins { id 'java-library' }"
         file("signatures/src/main/java/signatures/Signature.java") << 'package signatures; public interface Signature { }'
+        file("library-support/build.gradle") << "plugins { id 'java-library' }"
+        file("library/build.gradle") << '''
+            plugins {
+                id 'java-library'
+            }
+
+            dependencies {
+                compileOnlyApi project(':signatures')
+                runtimeOnly project(':library-support')
+            }
+        '''
         file("processor-support/build.gradle") << "plugins { id 'java-library' }"
         file("processor-support/src/main/java/support/Beans.java") << '''
             package support;
@@ -140,7 +162,6 @@ class ScalaPluginFunctionalTest extends AbstractFunctionalTest {
             }
 
             dependencies {
-                compileOnlyApi project(':signatures')
                 compileOnly 'io.micronaut:micronaut-core-processor:5.2.26'
                 implementation project(':processor-support')
             }
@@ -185,11 +206,11 @@ class ScalaPluginFunctionalTest extends AbstractFunctionalTest {
         '''
 
         when:
-        run 'test'
+        run 'test', 'checkClasspath'
 
         then:
         tasks {
-            succeeded ':compileTestScala', ':test'
+            succeeded ':compileTestScala', ':test', ':checkClasspath'
         }
     }
 }
