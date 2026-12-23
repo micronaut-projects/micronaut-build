@@ -106,6 +106,13 @@ public class PomDownloader {
         }
         String pomFilePath = basedir + artifact + "-" + version + ".pom";
         String uri = repositoryUrl + pomFilePath;
+        URI parsedUri = toUri(uri);
+        if (isLocalFile(parsedUri)) {
+            // Local files can change or disappear, so they are used in place
+            // instead of being kept in the directory of downloaded POMs.
+            File source = toLocalFile(parsedUri);
+            return source.isFile() ? Optional.of(source) : Optional.empty();
+        }
         lock.lock();
         try {
             // Multiple threads can be trying to download and copy the POM file
