@@ -135,7 +135,8 @@ micronaut-scala = "1.0.0-M3"
 
 The compiler plugin is published for exact Scala versions, so both have to be updated together when Micronaut Scala
 moves to another Scala version. The plugin adds the Scala library to `implementation`, the compiler plugin to
-`scalaCompilerPlugins` and `micronaut-runtime-scala` to `runtimeOnly`. A build which provides the Micronaut Scala
+`scalaCompilerPlugins` and `micronaut-runtime-scala` to `runtimeOnly`. Annotation processors go on the compile classpath, for example with `testCompileOnly`,
+because the compiler plugin loads their visitors from there. A build which provides the Micronaut Scala
 dependencies itself sets an empty version:
 
 ```groovy

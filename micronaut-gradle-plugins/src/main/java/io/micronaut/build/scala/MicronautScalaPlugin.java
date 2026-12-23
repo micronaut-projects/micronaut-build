@@ -21,9 +21,12 @@ import io.micronaut.build.utils.VersionHandling;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Dependency;
+import org.gradle.api.attributes.LibraryElements;
+import org.gradle.api.attributes.Usage;
 import org.gradle.api.plugins.ExtensionAware;
 import org.gradle.api.plugins.scala.ScalaPluginExtension;
 import org.gradle.api.provider.Provider;
+import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.scala.ScalaCompile;
 
 import java.util.ArrayList;
@@ -63,6 +66,7 @@ public class MicronautScalaPlugin implements Plugin<Project> {
         var scalaVersion = project.getExtensions().getByType(ScalaPluginExtension.class).getScalaVersion();
         scalaVersion.convention(extension.getScalaVersion());
         addDependencies(project, scalaVersion, extension);
+        configureCompileClasspaths(project);
         configureCompileTasks(project, micronautBuild);
     }
 
@@ -93,6 +97,25 @@ public class MicronautScalaPlugin implements Plugin<Project> {
             conf.getDependencies().addAllLater(notation
                 .map(value -> List.<Dependency>of(project.getDependencies().create(value)))
                 .orElse(List.of()))
+        );
+    }
+
+    /**
+     * The compiler plugin loads the type element visitors of annotation processors from the compile classpath.
+     * They need their runtime dependencies there, and are found through {@code META-INF/services}, which only the
+     * jar of a project has, not its classes directory. A visitor which can't be loaded is skipped without an error.
+     *
+     * @param project the project
+     */
+    private static void configureCompileClasspaths(Project project) {
+        var objects = project.getObjects();
+        project.getExtensions().getByType(SourceSetContainer.class).configureEach(sourceSet ->
+            project.getConfigurations().named(sourceSet.getCompileClasspathConfigurationName(), conf ->
+                conf.attributes(attributes -> {
+                    attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.class, Usage.JAVA_RUNTIME));
+                    attributes.attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.class, LibraryElements.JAR));
+                })
+            )
         );
     }
 

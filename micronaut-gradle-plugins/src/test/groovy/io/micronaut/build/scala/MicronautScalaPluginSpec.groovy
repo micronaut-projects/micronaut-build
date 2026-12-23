@@ -2,6 +2,8 @@ package io.micronaut.build.scala
 
 import io.micronaut.build.MicronautBuildExtension
 import org.gradle.api.Project
+import org.gradle.api.attributes.LibraryElements
+import org.gradle.api.attributes.Usage
 import org.gradle.api.internal.project.ProjectInternal
 import org.gradle.api.plugins.ExtensionAware
 import org.gradle.api.tasks.scala.ScalaCompile
@@ -100,6 +102,18 @@ class MicronautScalaPluginSpec extends Specification {
 
         where:
         arguments << [["-release:21"], ["-release", "21"], ["-java-output-version:21"]]
+    }
+
+    def "the compile classpaths have the runtime jars of annotation processors"() {
+        given:
+        def project = projectWith(scalaVersion: "3.9.0", micronautScalaVersion: "1.0.0-M3")
+
+        expect:
+        ["compileClasspath", "testCompileClasspath"].every {
+            def attributes = project.configurations.getByName(it).attributes
+            attributes.getAttribute(Usage.USAGE_ATTRIBUTE).name == Usage.JAVA_RUNTIME &&
+                attributes.getAttribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE).name == LibraryElements.JAR
+        }
     }
 
     private static List<String> releaseArguments(Project project, String task) {
