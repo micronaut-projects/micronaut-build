@@ -21,8 +21,11 @@ import io.micronaut.build.utils.VersionHandling;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Dependency;
+import org.gradle.api.attributes.Bundling;
+import org.gradle.api.attributes.Category;
 import org.gradle.api.attributes.LibraryElements;
 import org.gradle.api.attributes.Usage;
+import org.gradle.api.file.FileCollection;
 import org.gradle.api.plugins.ExtensionAware;
 import org.gradle.api.plugins.scala.ScalaPluginExtension;
 import org.gradle.api.provider.Provider;
@@ -31,6 +34,7 @@ import org.gradle.api.tasks.scala.ScalaCompile;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Callable;
 
 /**
  * Compiles Scala sources with the Micronaut Scala compiler plugin. It is typically applied to a
@@ -43,6 +47,7 @@ import java.util.List;
 public class MicronautScalaPlugin implements Plugin<Project> {
     public static final String SCALA_EXTENSION_NAME = "scala";
 
+    private static final String PROCESSOR_CLASSPATH = "scalaProcessorClasspath";
     private static final String MICRONAUT_SCALA_GROUP = "io.micronaut.scala";
     /**
      * The compiler plugin reads the annotation processing API of the JDK, which isn't among the modules the
@@ -66,7 +71,7 @@ public class MicronautScalaPlugin implements Plugin<Project> {
         var scalaVersion = project.getExtensions().getByType(ScalaPluginExtension.class).getScalaVersion();
         scalaVersion.convention(extension.getScalaVersion());
         addDependencies(project, scalaVersion, extension);
-        configureCompileClasspaths(project);
+        configureProcessorClasspaths(project);
         configureCompileTasks(project, micronautBuild);
     }
 
@@ -101,22 +106,38 @@ public class MicronautScalaPlugin implements Plugin<Project> {
     }
 
     /**
-     * The compiler plugin loads the type element visitors of annotation processors from the compile classpath.
-     * They need their runtime dependencies there, and are found through {@code META-INF/services}, which only the
-     * jar of a project has, not its classes directory. A visitor which can't be loaded is skipped without an error.
+     * The compiler plugin loads the type element visitors of annotation processors from the classpath of the Scala
+     * compiler. They need their runtime dependencies there, and are found through {@code META-INF/services}, which
+     * only the jar of a project has, not its classes directory. A visitor which can't be loaded is skipped without an
+     * error. The jars are added to the compile classpath of the source set and don't replace it, because the runtime
+     * variant of a library lacks its {@code compileOnlyApi} dependencies.
      *
      * @param project the project
      */
-    private static void configureCompileClasspaths(Project project) {
+    private static void configureProcessorClasspaths(Project project) {
         var objects = project.getObjects();
-        project.getExtensions().getByType(SourceSetContainer.class).configureEach(sourceSet ->
-            project.getConfigurations().named(sourceSet.getCompileClasspathConfigurationName(), conf ->
+        project.getExtensions().getByType(SourceSetContainer.class).configureEach(sourceSet -> {
+            var compileClasspath = project.getConfigurations().named(sourceSet.getCompileClasspathConfigurationName());
+            var processorClasspath = project.getConfigurations().register(sourceSet.getTaskName(null, PROCESSOR_CLASSPATH), conf -> {
+                conf.setDescription("The runtime jars of the annotation processors on the compile classpath of the " + sourceSet.getName() + " Scala sources.");
+                conf.setCanBeConsumed(false);
+                conf.setCanBeResolved(true);
+                conf.extendsFrom(compileClasspath.get());
+                conf.shouldResolveConsistentlyWith(compileClasspath.get());
                 conf.attributes(attributes -> {
+                    attributes.attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.class, Category.LIBRARY));
                     attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.class, Usage.JAVA_RUNTIME));
                     attributes.attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.class, LibraryElements.JAR));
-                })
-            )
-        );
+                    attributes.attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.class, Bundling.EXTERNAL));
+                });
+            });
+            project.getTasks().withType(ScalaCompile.class)
+                .named(sourceSet.getCompileTaskName("scala")::equals)
+                .configureEach(task -> task.setClasspath(project.files(
+                    (Callable<FileCollection>) sourceSet::getCompileClasspath,
+                    processorClasspath
+                )));
+        });
     }
 
     private static void configureCompileTasks(Project project, MicronautBuildExtension micronautBuild) {

@@ -65,4 +65,112 @@ class ScalaPluginFunctionalTest extends AbstractFunctionalTest {
             succeeded ':compileTestScala', ':test'
         }
     }
+
+    def "runs the visitor of a processor in the same build, and keeps the compile-only API of libraries"() {
+        given:
+        settingsFile << '''
+            rootProject.name = 'test-suite-scala'
+            include 'processor', 'processor-support', 'signatures'
+        '''
+        file("gradle/libs.versions.toml") << '''
+            [versions]
+            scala = "3.9.0"
+            micronaut-scala = "1.0.0-M3"
+        '''
+        buildFile << '''
+            plugins {
+                id 'io.micronaut.build.internal.scala'
+            }
+
+            allprojects {
+                repositories {
+                    mavenCentral()
+                }
+            }
+
+            dependencies {
+                testCompileOnly project(':processor')
+                // JUnit loads the classes of the test, which are compiled against the compile-only API of the processor
+                testRuntimeOnly project(':signatures')
+                testImplementation 'io.micronaut:micronaut-context:5.2.26'
+                testImplementation 'org.junit.jupiter:junit-jupiter:6.1.3'
+                testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.1.3'
+            }
+
+            tasks.withType(Test).configureEach {
+                useJUnitPlatform()
+            }
+        '''
+        file("signatures/build.gradle") << "plugins { id 'java-library' }"
+        file("signatures/src/main/java/signatures/Signature.java") << 'package signatures; public interface Signature { }'
+        file("processor-support/build.gradle") << "plugins { id 'java-library' }"
+        file("processor-support/src/main/java/support/Beans.java") << '''
+            package support;
+
+            public class Beans {
+                public static final Beans INSTANCE = new Beans();
+
+                public boolean isBean(String name) {
+                    return name.equals("example.Unannotated");
+                }
+            }
+        '''
+        file("processor/build.gradle") << '''
+            plugins {
+                id 'java-library'
+            }
+
+            dependencies {
+                compileOnlyApi project(':signatures')
+                compileOnly 'io.micronaut:micronaut-core-processor:5.2.26'
+                implementation project(':processor-support')
+            }
+        '''
+        file("processor/src/main/java/processor/BeanVisitor.java") << '''
+            package processor;
+
+            import io.micronaut.inject.ast.ClassElement;
+            import io.micronaut.inject.visitor.TypeElementVisitor;
+            import io.micronaut.inject.visitor.VisitorContext;
+            import support.Beans;
+
+            public class BeanVisitor implements TypeElementVisitor<Object, Object> {
+                @Override
+                public void visitClass(ClassElement element, VisitorContext context) {
+                    if (Beans.INSTANCE.isBean(element.getName())) {
+                        element.annotate("jakarta.inject.Singleton");
+                    }
+                }
+            }
+        '''
+        file("processor/src/main/resources/META-INF/services/io.micronaut.inject.visitor.TypeElementVisitor") << 'processor.BeanVisitor'
+        file("src/test/scala/example/VisitorTest.scala") << '''
+            package example
+
+            import io.micronaut.context.ApplicationContext
+            import org.junit.jupiter.api.Assertions.assertTrue
+            import org.junit.jupiter.api.Test
+            import signatures.Signature
+
+            class Unannotated
+
+            trait UsesCompileOnlyApi:
+              def signature: Signature
+
+            class VisitorTest:
+              @Test
+              def theVisitorMakesTheClassABean(): Unit =
+                val context = ApplicationContext.run()
+                try assertTrue(context.containsBean(classOf[Unannotated]))
+                finally context.close()
+        '''
+
+        when:
+        run 'test'
+
+        then:
+        tasks {
+            succeeded ':compileTestScala', ':test'
+        }
+    }
 }
