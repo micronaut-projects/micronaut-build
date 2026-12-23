@@ -7,10 +7,12 @@ class PreReleaseFunctionalTest extends AbstractFunctionalTest {
     void "can run a pre-release check"() {
         given:
         withSample("test-micronaut-module")
+        def snapshot = "io.micronaut.validation:micronaut-validation:666-SNAPSHOT"
+        publishLocally(snapshot)
         file("subproject1/build.gradle") << """
             dependencies {
                 // We allows snapshot dependencies during development, but not for releasing
-                implementation "io.micronaut.validation:micronaut-validation:666-SNAPSHOT"
+                implementation "${snapshot}"
             }
         """
 
@@ -31,7 +33,7 @@ class PreReleaseFunctionalTest extends AbstractFunctionalTest {
             failed ':subproject1:checkPom'
             succeeded ':subproject2:checkPom'
         }
-        outputContains "POM io.micronaut.project-template:micronaut-subproject1:1.0.0-SNAPSHOT (via io.micronaut.project-template:micronaut-subproject1:1.0.0-SNAPSHOT) declares a SNAPSHOT dependency on io.micronaut.validation:micronaut-validation:666-SNAPSHOT"
+        outputContains "POM io.micronaut.project-template:micronaut-subproject1:1.0.0-SNAPSHOT (via io.micronaut.project-template:micronaut-subproject1:1.0.0-SNAPSHOT) declares a SNAPSHOT dependency on ${snapshot}"
         errorOutputContains "POM verification failed"
 
         when:
@@ -42,5 +44,33 @@ class PreReleaseFunctionalTest extends AbstractFunctionalTest {
             succeeded ':subproject1:checkPom'
             succeeded ':subproject2:checkPom'
         }
+    }
+
+    /**
+     * Serves a module that no remote repository has from a local one searched first, so that remote ones are not asked for it.
+     */
+    private void publishLocally(String coordinates) {
+        def (group, artifact, version) = coordinates.split(":").toList()
+        settingsFile << """
+            // the shared repositories are only added if the build declares none, so add this one after them
+            gradle.settingsEvaluated {
+                def repositories = dependencyResolutionManagement.repositories
+                def local = repositories.maven {
+                    name = "LocalSnapshots"
+                    url = new File(settingsDir, "snapshot-repo")
+                    content { includeModule("${group}", "${artifact}") }
+                }
+                repositories.remove(local)
+                repositories.addFirst(local)
+            }
+        """
+        file("snapshot-repo/${group.replace('.', '/')}/${artifact}/${version}/${artifact}-${version}.pom").text = """<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>${group}</groupId>
+  <artifactId>${artifact}</artifactId>
+  <version>${version}</version>
+</project>
+"""
     }
 }

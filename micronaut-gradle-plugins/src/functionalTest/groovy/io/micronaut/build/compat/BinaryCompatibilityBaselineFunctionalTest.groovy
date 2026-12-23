@@ -4,6 +4,49 @@ import io.micronaut.build.AbstractFunctionalTest
 
 class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
 
+    def "findBaseline uses the mirror of the shared settings (mavenCentralMirrorUrl: #mirrorUrl)"() {
+        given:
+        withSample("test-micronaut-module")
+        if (mirrorUrl != null) {
+            gradlePropertiesFile << "\nmavenCentralMirrorUrl=${mirrorUrl}\n"
+        }
+        def rootProperties = new Properties()
+        new File('../gradle.properties').withReader('UTF-8') { rootProperties.load(it) }
+        String expectedMirror = mirrorUrl ?: rootProperties.getProperty('mavenCentralMirrorUrl', '')
+        String central = 'https://repo1.maven.org/maven2'
+        file("subproject1/build.gradle") << """
+            tasks.named("findBaseline").get().with {
+                assert baseRepository.get() == ${expectedMirror.isBlank() ? "'$central'" : "rootProject.uri('$expectedMirror').toString()"}
+                assert fallbackRepository.getOrNull() == ${expectedMirror.isBlank() ? 'null' : "'$central'"}
+            }
+        """
+
+        expect:
+        run ':subproject1:help'
+
+        where:
+        mirrorUrl << [null, '', 'https://consumer.example.com/maven2/', 'mirror-repo']
+    }
+
+    def "findBaseline reads the metadata from the configured mirror"() {
+        given:
+        withSample("test-micronaut-module")
+        gradlePropertiesFile << "\nmavenCentralMirrorUrl=mirror-repo/\n"
+        file("mirror-repo/io/micronaut/project-template/micronaut-subproject1/maven-metadata.xml").text = """
+            <metadata>
+              <groupId>io.micronaut.project-template</groupId>
+              <artifactId>micronaut-subproject1</artifactId>
+              <versioning><versions><version>0.9.0</version></versions></versioning>
+            </metadata>
+        """.trim()
+
+        when:
+        run ':subproject1:findBaseline', '--configuration-cache'
+
+        then:
+        file("subproject1/build/baseline.txt").text == "0.9.0"
+    }
+
     def "japiCmp compares against the baseline found by findBaseline on the first run"() {
         given:
         withSample("test-micronaut-module")
@@ -290,6 +333,10 @@ class BinaryCompatibilityBaselineFunctionalTest extends AbstractFunctionalTest {
             settingsFile << """
                 dependencyResolutionManagement {
                     repositoriesMode = RepositoriesMode.PREFER_PROJECT
+                    // The baseline only exists in the repository the test declares: do not ask remote ones for it.
+                    repositories.configureEach {
+                        content { excludeGroup("io.micronaut.project-template") }
+                    }
                 }
                 // These tests exercise projects that explicitly manage their own repositories.
                 gradle.beforeProject { p ->
