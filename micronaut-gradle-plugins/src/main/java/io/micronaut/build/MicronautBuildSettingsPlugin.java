@@ -15,7 +15,7 @@
  */
 package io.micronaut.build;
 
-import io.micronaut.build.utils.DefaultVersions;
+import io.micronaut.build.internal.MavenCentralMirror;
 import me.champeau.gradle.igp.IncludeGitPlugin;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
@@ -46,10 +46,7 @@ public class MicronautBuildSettingsPlugin implements Plugin<Settings> {
                 return;
             }
 
-            String configuredMirrorUrl = settings.getProviders().gradleProperty("mavenCentralMirrorUrl").getOrNull();
-            String mirrorUrl = configuredMirrorUrl == null || configuredMirrorUrl.isBlank()
-                ? DefaultVersions.MAVEN_CENTRAL_MIRROR_URL
-                : configuredMirrorUrl;
+            String mirrorUrl = MavenCentralMirror.url(settings.getProviders());
             if (mirrorUrl.isBlank()) {
                 Logging.getLogger(MicronautBuildSettingsPlugin.class).warn(
                     "No Maven Central mirror is configured. "
