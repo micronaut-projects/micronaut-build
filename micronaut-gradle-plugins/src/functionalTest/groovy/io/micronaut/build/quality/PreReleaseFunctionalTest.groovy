@@ -7,11 +7,12 @@ class PreReleaseFunctionalTest extends AbstractFunctionalTest {
     void "can run a pre-release check"() {
         given:
         withSample("test-micronaut-module")
-        publishSnapshotLocally("io.micronaut.validation", "micronaut-validation", "666-SNAPSHOT")
+        def snapshot = "io.micronaut.validation:micronaut-validation:666-SNAPSHOT"
+        publishLocally(snapshot)
         file("subproject1/build.gradle") << """
             dependencies {
                 // We allows snapshot dependencies during development, but not for releasing
-                implementation "io.micronaut.validation:micronaut-validation:666-SNAPSHOT"
+                implementation "${snapshot}"
             }
         """
 
@@ -32,7 +33,7 @@ class PreReleaseFunctionalTest extends AbstractFunctionalTest {
             failed ':subproject1:checkPom'
             succeeded ':subproject2:checkPom'
         }
-        outputContains "POM io.micronaut.project-template:micronaut-subproject1:1.0.0-SNAPSHOT (via io.micronaut.project-template:micronaut-subproject1:1.0.0-SNAPSHOT) declares a SNAPSHOT dependency on io.micronaut.validation:micronaut-validation:666-SNAPSHOT"
+        outputContains "POM io.micronaut.project-template:micronaut-subproject1:1.0.0-SNAPSHOT (via io.micronaut.project-template:micronaut-subproject1:1.0.0-SNAPSHOT) declares a SNAPSHOT dependency on ${snapshot}"
         errorOutputContains "POM verification failed"
 
         when:
@@ -48,7 +49,8 @@ class PreReleaseFunctionalTest extends AbstractFunctionalTest {
     /**
      * Serves a module that no remote repository has from a local one searched first, so that remote ones are not asked for it.
      */
-    private void publishSnapshotLocally(String group, String artifact, String version) {
+    private void publishLocally(String coordinates) {
+        def (group, artifact, version) = coordinates.split(":").toList()
         settingsFile << """
             // the shared repositories are only added if the build declares none, so add this one after them
             gradle.settingsEvaluated {
