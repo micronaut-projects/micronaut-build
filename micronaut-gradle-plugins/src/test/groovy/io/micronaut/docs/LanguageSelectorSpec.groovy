@@ -121,6 +121,31 @@ class LanguageSelectorSpec extends Specification {
         shown(page) == ["typescript", "scala"]
     }
 
+    def "text that has the only sample to select its language with is not hidden"() {
+        given:
+        def text = """<div id="typescript" class="openblock lang-typescript">${["java", "typescript"].collect { sample(it) }.join()}</div>
+            <div id="jvm" class="openblock lang-java">For Java</div>"""
+
+        when: "no other sample of the page has a language"
+        def page = open(BUILDS, text, [])
+
+        then:
+        shown(page) == ["typescript", "jvm"]
+
+        when:
+        select(page, "typescript")
+        select(page, "java")
+
+        then:
+        shown(page) == ["typescript", "jvm"]
+
+        when: "another sample has it"
+        page = open(BUILDS, text, ["java", "typescript"])
+
+        then:
+        shown(page) == ["jvm"]
+    }
+
     private static List<String> shown(HtmlPage page) {
         page.querySelectorAll("#text > div")
             .findAll { !((DomElement) it).getAttribute("class").split(" ").contains("hidden") }

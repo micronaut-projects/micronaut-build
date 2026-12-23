@@ -223,9 +223,17 @@ function postProcessCodeBlocks() {
     }
 
     // Text marked for some languages, with a role such as [.lang-typescript], is shown to the readers of those alone.
-    // Where the page has no sample to select any of them with, a reader could not get to it, and it stays.
+    // Where the page has no sample to select any of them with, a reader could not get to it, and it stays. A sample
+    // within such text does not count: it is hidden with the text, and could not show it again.
     function showTextOfLanguage(languageId) {
-        var selectable = [].slice.call(document.querySelectorAll(".multi-language-selector .language-option")).map(function (optionEl) {
+        var selectable = [].slice.call(document.querySelectorAll(".multi-language-selector .language-option")).filter(function (optionEl) {
+            for (var el = optionEl.parentElement; el != null; el = el.parentElement) {
+                if (languagesOfText(el).length > 0) {
+                    return false;
+                }
+            }
+            return true;
+        }).map(function (optionEl) {
             return optionEl.getAttribute("data-lang");
         });
         // The language chosen in another guide may be one this page has no sample of: the samples then show their
@@ -236,9 +244,7 @@ function postProcessCodeBlocks() {
             })[0] || languageId;
         }
         [].slice.call(document.querySelectorAll("[class*='lang-']")).forEach(function (el) {
-            var languages = MICRONAUT_SUPPORTED_LANGS.filter(function (lang) {
-                return el.classList.contains("lang-" + lang);
-            });
+            var languages = languagesOfText(el);
             if (languages.length === 0 || el.classList.contains("multi-language-text")) {
                 return;
             }
@@ -250,6 +256,12 @@ function postProcessCodeBlocks() {
             } else {
                 el.classList.remove("hidden");
             }
+        });
+    }
+
+    function languagesOfText(el) {
+        return MICRONAUT_SUPPORTED_LANGS.filter(function (lang) {
+            return el.classList.contains("lang-" + lang);
         });
     }
 

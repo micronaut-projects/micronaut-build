@@ -108,6 +108,10 @@ class ProvisionTypeScriptToolsFunctionalTest extends AbstractFunctionalTest {
         registry.requests() == [added]
         Files.exists(nodeModules.resolve("obug/index.js"))
         !Files.exists(nodeModules.resolve("chai/node_modules"))
+
+        and: 'the installed lock, by which other tasks see a nested package change, says so too'
+        nodeModules.resolve(".package-lock.json").text == file("package-lock.json").text
+        !nodeModules.resolve(".package-lock.json").text.contains("deep-eql")
     }
 
     def "the lock of the compiler pins the tools where no other lock is named"() {
@@ -220,6 +224,16 @@ class ProvisionTypeScriptToolsFunctionalTest extends AbstractFunctionalTest {
         then:
         nodeModules.resolve("chai/lib/chai/assert.js").text == "export const assert = 1;\n"
         registry.requests().contains("/moved.tgz")
+
+        when: "the address has a query alone, which keeps the path"
+        nodeModules.toFile().deleteDir()
+        tarballs.toFile().deleteDir()
+        registry.redirect(chai, "?mirror=2")
+        provision()
+
+        then:
+        nodeModules.resolve("chai/lib/chai/assert.js").text == "export const assert = 1;\n"
+        registry.requests().contains(chai + "?mirror=2")
 
         when:
         nodeModules.toFile().deleteDir()
