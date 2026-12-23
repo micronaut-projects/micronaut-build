@@ -124,7 +124,7 @@ public class MicronautScalaPlugin implements Plugin<Project> {
                 conf.setCanBeResolved(false);
             });
             // The versions of the Micronaut BOM, as for the annotation processors of Java sources
-            project.getConfigurations().matching(conf -> conf.getName().equals(GLOBAL_BOMS)).all(processors::extendsFrom);
+            project.getConfigurations().named(GLOBAL_BOMS::equals).all(processors::extendsFrom);
             var processorClasspath = project.getConfigurations().register(sourceSet.getTaskName(null, PROCESSOR_CLASSPATH), conf -> {
                 conf.setDescription("The runtime jars of the annotation processors of the " + sourceSet.getName() + " Scala sources.");
                 conf.setCanBeConsumed(false);
