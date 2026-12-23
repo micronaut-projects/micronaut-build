@@ -180,7 +180,12 @@ function postProcessCodeBlocks() {
         // First make sure all the code sample sections are created
         ensureMultiLanguageSampleSectionsHydrated(languageId, buildId, configId);
 
+        // The languages the page has a tab for, once each
+        var selectableLangs = [];
         [].slice.call(document.querySelectorAll(".multi-language-selector .language-option")).forEach(function (optionEl) {
+            if (selectableLangs.indexOf(optionEl.getAttribute("data-lang")) === -1) {
+                selectableLangs.push(optionEl.getAttribute("data-lang"));
+            }
             if (optionEl.getAttribute("data-lang") === languageId || optionEl.getAttribute("data-lang") === buildId || optionEl.getAttribute("data-lang") === configId ) {
                 optionEl.classList.add("selected");
             } else {
@@ -190,9 +195,6 @@ function postProcessCodeBlocks() {
 
         // Text for some languages only, such as a block with the role [.lang-python] or [.lang-java.lang-kotlin]
         // The text stays visible if the page has no tab to select any of its languages
-        var selectableLangs = [].slice.call(document.querySelectorAll(".multi-language-selector .language-option")).map(function (optionEl) {
-            return optionEl.getAttribute("data-lang");
-        });
         var languageTextSelector = [".multi-language-text"].concat(MICRONAUT_SUPPORTED_LANGS.map(function (lang) { return ".lang-" + lang; })).join(", ");
         [].slice.call(document.querySelectorAll(languageTextSelector)).forEach(function (el) {
             var selected = [languageId, buildId, configId].some(function (id) { return el.classList.contains("lang-" + id); });
