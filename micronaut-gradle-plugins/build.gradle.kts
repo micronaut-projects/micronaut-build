@@ -54,8 +54,14 @@ dependencies {
     }
 
     testImplementation(libs.typesafe.config)
+    testImplementation(libs.htmlunit)
     testRuntimeOnly(gradleApi())
 
+}
+
+tasks.named<Test>("test") {
+    // the tests run the scripts of the guide
+    inputs.dir("src/main/template").withPropertyName("template").withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 val docFilesJar = tasks.register<Jar>("docFilesJar") {

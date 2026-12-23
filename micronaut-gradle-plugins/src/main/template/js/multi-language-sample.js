@@ -8,6 +8,7 @@ var LANG_GROOVY = "groovy";
 var LANG_KOTLIN = "kotlin";
 var LANG_PYTHON = "python";
 var LANG_TYPESCRIPT = "typescript";
+var LANG_SCALA = "scala";
 var CONFIG_YAML = "yaml";
 var CONFIG_TOML = "toml";
 var CONFIG_HOCON = "hocon";
@@ -17,7 +18,7 @@ var CONFIG_GROOVY = "groovy-config";
 var MICRONAUT_SUPPORTED_BUILDS = [BUILD_GRADLE, BUILD_GRADLE_GROOVY, BUILD_GRADLE_KOTLIN, BUILD_MAVEN, BUILD_PYRONAUT];
 // JVM builds: selecting one of them while Python is the preferred language switches the language back to Java
 var MICRONAUT_JVM_BUILDS = [BUILD_GRADLE, BUILD_GRADLE_GROOVY, BUILD_GRADLE_KOTLIN, BUILD_MAVEN];
-var MICRONAUT_SUPPORTED_LANGS = [LANG_JAVA, LANG_GROOVY, LANG_KOTLIN, LANG_PYTHON, LANG_TYPESCRIPT];
+var MICRONAUT_SUPPORTED_LANGS = [LANG_JAVA, LANG_GROOVY, LANG_KOTLIN, LANG_PYTHON, LANG_TYPESCRIPT, LANG_SCALA];
 var MICRONAUT_SUPPORTED_CONFIG_LANGS = [CONFIG_YAML, CONFIG_TOML, CONFIG_HOCON, CONFIG_PROPERTIES, CONFIG_GROOVY, CONFIG_JSON];
 var DEFAULT_SUPPORTED_LANG = LANG_JAVA;
 var DEFAULT_BUILD = BUILD_GRADLE;
@@ -179,7 +180,12 @@ function postProcessCodeBlocks() {
         // First make sure all the code sample sections are created
         ensureMultiLanguageSampleSectionsHydrated(languageId, buildId, configId);
 
+        // The languages the page has a tab for, once each
+        var selectableLangs = [];
         [].slice.call(document.querySelectorAll(".multi-language-selector .language-option")).forEach(function (optionEl) {
+            if (selectableLangs.indexOf(optionEl.getAttribute("data-lang")) === -1) {
+                selectableLangs.push(optionEl.getAttribute("data-lang"));
+            }
             if (optionEl.getAttribute("data-lang") === languageId || optionEl.getAttribute("data-lang") === buildId || optionEl.getAttribute("data-lang") === configId ) {
                 optionEl.classList.add("selected");
             } else {
@@ -187,8 +193,13 @@ function postProcessCodeBlocks() {
             }
         });
 
-        [].slice.call(document.querySelectorAll(".multi-language-text")).forEach(function (el) {
-            if (!el.classList.contains("lang-" + languageId) && !el.classList.contains("lang-" + buildId) && !el.classList.contains("lang-" + configId)) {
+        // Text for some languages only, such as a block with the role [.lang-python] or [.lang-java.lang-kotlin]
+        // The text stays visible if the page has no tab to select any of its languages
+        var languageTextSelector = [".multi-language-text"].concat(MICRONAUT_SUPPORTED_LANGS.map(function (lang) { return ".lang-" + lang; })).join(", ");
+        [].slice.call(document.querySelectorAll(languageTextSelector)).forEach(function (el) {
+            var selected = [languageId, buildId, configId].some(function (id) { return el.classList.contains("lang-" + id); });
+            var selectable = selectableLangs.some(function (id) { return el.classList.contains("lang-" + id); });
+            if (!selected && (selectable || el.classList.contains("multi-language-text"))) {
                 el.classList.add("hidden");
             } else {
                 el.classList.remove("hidden");
