@@ -1,0 +1,115 @@
+/*
+ * Copyright 2003-2026 the original author or authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.micronaut.build.scala;
+
+import io.micronaut.build.MicronautBuildExtension;
+import io.micronaut.build.MicronautBuildExtensionPlugin;
+import io.micronaut.build.utils.VersionHandling;
+import org.gradle.api.Plugin;
+import org.gradle.api.Project;
+import org.gradle.api.artifacts.Dependency;
+import org.gradle.api.plugins.ExtensionAware;
+import org.gradle.api.plugins.scala.ScalaPluginExtension;
+import org.gradle.api.provider.Provider;
+import org.gradle.api.tasks.scala.ScalaCompile;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Compiles Scala sources with the Micronaut Scala compiler plugin. It is typically applied to a
+ * {@code test-suite-scala} project, so that the user guide can include Scala snippets next to the ones in the
+ * other languages.
+ * <p>
+ * The plugin applies Gradle's {@code scala} plugin, and adds the Scala library, the Micronaut Scala compiler
+ * plugin and its runtime support.
+ */
+public class MicronautScalaPlugin implements Plugin<Project> {
+    public static final String SCALA_EXTENSION_NAME = "scala";
+
+    private static final String MICRONAUT_SCALA_GROUP = "io.micronaut.scala";
+    /**
+     * The compiler plugin reads the annotation processing API of the JDK, which isn't among the modules the
+     * compiler process resolves by default.
+     */
+    private static final String ADD_JAVA_COMPILER_MODULE = "--add-modules=java.compiler";
+
+    @Override
+    public void apply(Project project) {
+        project.getPluginManager().apply("scala");
+        project.getPluginManager().apply(MicronautBuildExtensionPlugin.class);
+        var micronautBuild = project.getExtensions().getByType(MicronautBuildExtension.class);
+        var extension = createExtension(project, micronautBuild);
+        project.getExtensions().getByType(ScalaPluginExtension.class)
+            .getScalaVersion().convention(extension.getScalaVersion());
+        addDependencies(project, extension);
+        configureCompileTasks(project, micronautBuild);
+    }
+
+    private static MicronautScalaExtension createExtension(Project project, MicronautBuildExtension micronautBuild) {
+        var extension = ((ExtensionAware) micronautBuild).getExtensions().create(SCALA_EXTENSION_NAME, MicronautScalaExtension.class);
+        extension.getScalaVersion().convention(nonBlank(VersionHandling.versionProviderOrDefault(project, "scala", "")));
+        extension.getMicronautScalaVersion().convention(VersionHandling.versionProviderOrDefault(project, "micronaut-scala", ""));
+        return extension;
+    }
+
+    private static Provider<String> nonBlank(Provider<String> version) {
+        return version.map(value -> value.isBlank() ? null : value);
+    }
+
+    private static void addDependencies(Project project, MicronautScalaExtension extension) {
+        var micronautScalaVersion = nonBlank(extension.getMicronautScalaVersion());
+        addDependency(project, "implementation",
+            extension.getScalaVersion().map(scala -> "org.scala-lang:scala3-library_3:" + scala));
+        addDependency(project, "scalaCompilerPlugins",
+            micronautScalaVersion.zip(extension.getScalaVersion(), (version, scala) ->
+                MICRONAUT_SCALA_GROUP + ":micronaut-inject-scala_" + scala + ":" + version));
+        addDependency(project, "runtimeOnly",
+            micronautScalaVersion.map(version -> MICRONAUT_SCALA_GROUP + ":micronaut-runtime-scala:" + version));
+    }
+
+    private static void addDependency(Project project, String configuration, Provider<String> notation) {
+        project.getConfigurations().named(configuration, conf ->
+            conf.getDependencies().addAllLater(notation
+                .map(value -> List.<Dependency>of(project.getDependencies().create(value)))
+                .orElse(List.of()))
+        );
+    }
+
+    private static void configureCompileTasks(Project project, MicronautBuildExtension micronautBuild) {
+        // The arguments of the Scala compiler are not lazy, so the Java version is read once the build script,
+        // which may change it, has been evaluated.
+        project.afterEvaluate(unused -> project.getTasks().withType(ScalaCompile.class).configureEach(task -> {
+            var javaVersion = micronautBuild.getJavaVersion().get();
+            task.getOptions().getRelease().convention(javaVersion);
+            var options = task.getScalaCompileOptions();
+            // Gradle doesn't pass the release option above to the Scala compiler. Unless the arguments have a
+            // release, it selects a target version itself, which can be one Scala 3 no longer supports.
+            options.setAdditionalParameters(append(options.getAdditionalParameters(), "-release:" + javaVersion));
+            var forkOptions = options.getForkOptions();
+            forkOptions.setJvmArgs(append(forkOptions.getJvmArgs(), ADD_JAVA_COMPILER_MODULE));
+        }));
+    }
+
+    private static List<String> append(List<String> arguments, String argument) {
+        var result = new ArrayList<String>();
+        if (arguments != null) {
+            result.addAll(arguments);
+        }
+        result.add(argument);
+        return result;
+    }
+}

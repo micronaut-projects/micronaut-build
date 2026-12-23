@@ -118,6 +118,7 @@ micronautBuildPlugin {
     definePlugin("python", "io.micronaut.build.python.MicronautPythonPlugin")
     definePlugin("quality-checks", "io.micronaut.build.MicronautQualityChecksParticipantPlugin")
     definePlugin("quality-reporting", "io.micronaut.build.MicronautQualityReportingAggregatorPlugin")
+    definePlugin("scala", "io.micronaut.build.scala.MicronautScalaPlugin")
     definePlugin("version-catalog-updates", "io.micronaut.build.catalogs.MicronautVersionCatalogUpdatePlugin")
 
     // Settings plugins
