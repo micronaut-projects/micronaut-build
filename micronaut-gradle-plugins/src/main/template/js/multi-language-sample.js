@@ -189,9 +189,15 @@ function postProcessCodeBlocks() {
         });
 
         // Text for some languages only, such as a block with the role [.lang-python] or [.lang-java.lang-kotlin]
+        // The text stays visible if the page has no tab to select any of its languages
+        var selectableLangs = [].slice.call(document.querySelectorAll(".multi-language-selector .language-option")).map(function (optionEl) {
+            return optionEl.getAttribute("data-lang");
+        });
         var languageTextSelector = [".multi-language-text"].concat(MICRONAUT_SUPPORTED_LANGS.map(function (lang) { return ".lang-" + lang; })).join(", ");
         [].slice.call(document.querySelectorAll(languageTextSelector)).forEach(function (el) {
-            if (!el.classList.contains("lang-" + languageId) && !el.classList.contains("lang-" + buildId) && !el.classList.contains("lang-" + configId)) {
+            var selected = [languageId, buildId, configId].some(function (id) { return el.classList.contains("lang-" + id); });
+            var selectable = selectableLangs.some(function (id) { return el.classList.contains("lang-" + id); });
+            if (!selected && (selectable || el.classList.contains("multi-language-text"))) {
                 el.classList.add("hidden");
             } else {
                 el.classList.remove("hidden");
