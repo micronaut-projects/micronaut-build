@@ -4,7 +4,21 @@ import io.micronaut.build.AbstractFunctionalTest
 
 class ScalaPluginFunctionalTest extends AbstractFunctionalTest {
 
-    def "compiles Scala beans with the versions of the catalog and runs their tests"() {
+    // Maven Central limits the requests of CI, so the builds of the tests use the mirror of this build first
+    private static final String REPOSITORIES = """
+        repositories {
+            maven { url = uri('${mirrorUrl()}') }
+            mavenCentral()
+        }
+    """
+
+    private static String mirrorUrl() {
+        def rootProperties = new Properties()
+        new File('../gradle.properties').withReader('UTF-8') { rootProperties.load(it) }
+        rootProperties.getProperty('mavenCentralMirrorUrl')
+    }
+
+    def "compiles Scala beans which use Java classes of the same source set, with the versions of the catalog, and runs their tests"() {
         given:
         settingsFile << """
             rootProject.name = 'test-suite-scala'
@@ -19,9 +33,7 @@ class ScalaPluginFunctionalTest extends AbstractFunctionalTest {
                 id 'io.micronaut.build.internal.scala'
             }
 
-            repositories {
-                mavenCentral()
-            }
+            $REPOSITORIES
 
             dependencies {
                 testImplementation 'io.micronaut:micronaut-context:5.2.26'
@@ -33,6 +45,15 @@ class ScalaPluginFunctionalTest extends AbstractFunctionalTest {
                 useJUnitPlatform()
             }
         """
+        file("src/test/java/example/Greeting.java") << '''
+            package example;
+
+            public class Greeting {
+                public static String of(String name) {
+                    return "Hello " + name;
+                }
+            }
+        '''
         file("src/test/scala/example/GreeterTest.scala") << '''
             package example
 
@@ -47,7 +68,7 @@ class ScalaPluginFunctionalTest extends AbstractFunctionalTest {
 
             @Singleton
             class Greeter(names: Names):
-              def greet = s"Hello ${names.name}"
+              def greet = Greeting.of(names.name)
 
             class GreeterTest:
               @Test
@@ -83,9 +104,7 @@ class ScalaPluginFunctionalTest extends AbstractFunctionalTest {
             }
 
             allprojects {
-                repositories {
-                    mavenCentral()
-                }
+                REPOSITORIES
             }
 
             dependencies {
@@ -100,7 +119,7 @@ class ScalaPluginFunctionalTest extends AbstractFunctionalTest {
             tasks.withType(Test).configureEach {
                 useJUnitPlatform()
             }
-        '''
+        '''.replace('REPOSITORIES', REPOSITORIES)
         file("signatures/build.gradle") << "plugins { id 'java-library' }"
         file("signatures/src/main/java/signatures/Signature.java") << 'package signatures; public interface Signature { }'
         file("processor-support/build.gradle") << "plugins { id 'java-library' }"

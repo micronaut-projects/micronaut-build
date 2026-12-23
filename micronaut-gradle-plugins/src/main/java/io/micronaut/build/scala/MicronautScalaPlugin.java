@@ -25,7 +25,6 @@ import org.gradle.api.attributes.Bundling;
 import org.gradle.api.attributes.Category;
 import org.gradle.api.attributes.LibraryElements;
 import org.gradle.api.attributes.Usage;
-import org.gradle.api.file.FileCollection;
 import org.gradle.api.plugins.ExtensionAware;
 import org.gradle.api.plugins.scala.ScalaPluginExtension;
 import org.gradle.api.provider.Provider;
@@ -34,7 +33,6 @@ import org.gradle.api.tasks.scala.ScalaCompile;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Callable;
 
 /**
  * Compiles Scala sources with the Micronaut Scala compiler plugin. It is typically applied to a
@@ -131,12 +129,9 @@ public class MicronautScalaPlugin implements Plugin<Project> {
                     attributes.attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.class, Bundling.EXTERNAL));
                 });
             });
-            project.getTasks().withType(ScalaCompile.class)
-                .named(sourceSet.getCompileTaskName("scala")::equals)
-                .configureEach(task -> task.setClasspath(project.files(
-                    (Callable<FileCollection>) sourceSet::getCompileClasspath,
-                    processorClasspath
-                )));
+            // The classpath which Gradle gives the task also has the Java classes of the same source set.
+            project.getTasks().named(sourceSet.getCompileTaskName("scala"), ScalaCompile.class, task ->
+                task.setClasspath(project.files(task.getClasspath(), processorClasspath)));
         });
     }
 
