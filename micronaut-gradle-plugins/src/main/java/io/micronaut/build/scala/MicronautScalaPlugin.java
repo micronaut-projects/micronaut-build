@@ -47,15 +47,22 @@ public class MicronautScalaPlugin implements Plugin<Project> {
      */
     private static final String ADD_JAVA_COMPILER_MODULE = "--add-modules=java.compiler";
 
+    /**
+     * The names Scala 3 has for the option which selects the Java release.
+     */
+    private static final List<String> RELEASE_OPTIONS = List.of("-release", "--release", "-java-output-version", "--java-output-version");
+
     @Override
     public void apply(Project project) {
         project.getPluginManager().apply("scala");
         project.getPluginManager().apply(MicronautBuildExtensionPlugin.class);
         var micronautBuild = project.getExtensions().getByType(MicronautBuildExtension.class);
         var extension = createExtension(project, micronautBuild);
-        project.getExtensions().getByType(ScalaPluginExtension.class)
-            .getScalaVersion().convention(extension.getScalaVersion());
-        addDependencies(project, extension);
+        // A build may also set the version in Gradle's own extension, so the dependencies use the version from there:
+        // the compiler plugin has to be the one for the compiler which Gradle selects.
+        var scalaVersion = project.getExtensions().getByType(ScalaPluginExtension.class).getScalaVersion();
+        scalaVersion.convention(extension.getScalaVersion());
+        addDependencies(project, scalaVersion, extension);
         configureCompileTasks(project, micronautBuild);
     }
 
@@ -70,12 +77,12 @@ public class MicronautScalaPlugin implements Plugin<Project> {
         return version.map(value -> value.isBlank() ? null : value);
     }
 
-    private static void addDependencies(Project project, MicronautScalaExtension extension) {
+    private static void addDependencies(Project project, Provider<String> scalaVersion, MicronautScalaExtension extension) {
         var micronautScalaVersion = nonBlank(extension.getMicronautScalaVersion());
         addDependency(project, "implementation",
-            extension.getScalaVersion().map(scala -> "org.scala-lang:scala3-library_3:" + scala));
+            scalaVersion.map(scala -> "org.scala-lang:scala3-library_3:" + scala));
         addDependency(project, "scalaCompilerPlugins",
-            micronautScalaVersion.zip(extension.getScalaVersion(), (version, scala) ->
+            micronautScalaVersion.zip(scalaVersion, (version, scala) ->
                 MICRONAUT_SCALA_GROUP + ":micronaut-inject-scala_" + scala + ":" + version));
         addDependency(project, "runtimeOnly",
             micronautScalaVersion.map(version -> MICRONAUT_SCALA_GROUP + ":micronaut-runtime-scala:" + version));
@@ -90,18 +97,25 @@ public class MicronautScalaPlugin implements Plugin<Project> {
     }
 
     private static void configureCompileTasks(Project project, MicronautBuildExtension micronautBuild) {
-        // The arguments of the Scala compiler are not lazy, so the Java version is read once the build script,
-        // which may change it, has been evaluated.
+        // The arguments of the Scala compiler are not lazy, so the release is read once the build script, which may
+        // change it for the build or for a task, has been evaluated.
         project.afterEvaluate(unused -> project.getTasks().withType(ScalaCompile.class).configureEach(task -> {
-            var javaVersion = micronautBuild.getJavaVersion().get();
-            task.getOptions().getRelease().convention(javaVersion);
+            var release = task.getOptions().getRelease();
+            release.convention(micronautBuild.getJavaVersion());
             var options = task.getScalaCompileOptions();
             // Gradle doesn't pass the release option above to the Scala compiler. Unless the arguments have a
             // release, it selects a target version itself, which can be one Scala 3 no longer supports.
-            options.setAdditionalParameters(append(options.getAdditionalParameters(), "-release:" + javaVersion));
+            if (!hasRelease(options.getAdditionalParameters())) {
+                options.setAdditionalParameters(append(options.getAdditionalParameters(), "-release:" + release.get()));
+            }
             var forkOptions = options.getForkOptions();
             forkOptions.setJvmArgs(append(forkOptions.getJvmArgs(), ADD_JAVA_COMPILER_MODULE));
         }));
+    }
+
+    private static boolean hasRelease(List<String> arguments) {
+        return arguments != null && arguments.stream().anyMatch(argument ->
+            RELEASE_OPTIONS.stream().anyMatch(option -> argument.equals(option) || argument.startsWith(option + ":")));
     }
 
     private static List<String> append(List<String> arguments, String argument) {

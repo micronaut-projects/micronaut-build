@@ -62,6 +62,50 @@ class MicronautScalaPluginSpec extends Specification {
         }
     }
 
+    def "a Scala version set in Gradle's extension also selects the dependencies"() {
+        given:
+        def project = projectWith(scalaVersion: "3.9.0", micronautScalaVersion: "1.0.0-M3")
+
+        when:
+        project.extensions.getByName("scala").scalaVersion.set("3.3.9")
+
+        then:
+        dependencies(project, "implementation") == ["org.scala-lang:scala3-library_3:3.3.9"]
+        dependencies(project, "scalaCompilerPlugins") == ["io.micronaut.scala:micronaut-inject-scala_3.3.9:1.0.0-M3"]
+    }
+
+    def "the release of a task is passed to the Scala compiler"() {
+        given:
+        def project = projectWith(scalaVersion: "3.9.0", micronautScalaVersion: "1.0.0-M3")
+        project.tasks.named("compileTestScala", ScalaCompile) { options.release.set(21) }
+
+        when:
+        (project as ProjectInternal).evaluate()
+
+        then:
+        releaseArguments(project, "compileTestScala") == ["-release:21"]
+        releaseArguments(project, "compileScala") == ["-release:25"]
+    }
+
+    def "a release among the compiler arguments is kept: #arguments"(List<String> arguments) {
+        given:
+        def project = projectWith(scalaVersion: "3.9.0", micronautScalaVersion: "1.0.0-M3")
+        project.tasks.named("compileScala", ScalaCompile) { scalaCompileOptions.additionalParameters = arguments }
+
+        when:
+        (project as ProjectInternal).evaluate()
+
+        then:
+        project.tasks.named("compileScala", ScalaCompile).get().scalaCompileOptions.additionalParameters == arguments
+
+        where:
+        arguments << [["-release:21"], ["-release", "21"], ["-java-output-version:21"]]
+    }
+
+    private static List<String> releaseArguments(Project project, String task) {
+        project.tasks.named(task, ScalaCompile).get().scalaCompileOptions.additionalParameters.findAll { it.startsWith("-release") }
+    }
+
     private static Project projectWith(Map<String, String> versions) {
         def project = ProjectBuilder.builder().build()
         versions.each { name, version -> project.extensions.extraProperties.set(name, version) }
