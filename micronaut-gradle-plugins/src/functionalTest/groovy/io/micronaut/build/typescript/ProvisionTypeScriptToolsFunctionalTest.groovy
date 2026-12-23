@@ -230,6 +230,7 @@ class ProvisionTypeScriptToolsFunctionalTest extends AbstractFunctionalTest {
         then:
         errorOutputContains(message)
         filesBelow(nodeModules).empty
+        filesBelow(tarballs).every { !it.endsWith(".part") }
 
         where:
         location                               | message

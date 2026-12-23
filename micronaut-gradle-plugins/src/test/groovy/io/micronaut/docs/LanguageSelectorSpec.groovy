@@ -98,16 +98,39 @@ class LanguageSelectorSpec extends Specification {
         shown(page) == ["all", "jvm", "groovy"]
     }
 
+    def "text goes with the samples where the page has none of the language chosen elsewhere"() {
+        given:
+        def text = """
+            <div id="typescript" class="paragraph lang-typescript">For TypeScript</div>
+            <div id="scala" class="paragraph lang-scala">For Scala</div>
+            <div id="jvm" class="openblock lang-java lang-kotlin lang-groovy">For the JVM</div>
+        """
+
+        when:
+        select(open(BUILDS, text), "typescript")
+        def page = open(BUILDS, text, ["java", "scala"])
+
+        then:
+        visible(page).first() == "java"
+        shown(page) == ["typescript", "jvm"]
+
+        when:
+        select(page, "scala")
+
+        then:
+        shown(page) == ["typescript", "scala"]
+    }
+
     private static List<String> shown(HtmlPage page) {
         page.querySelectorAll("#text > div")
             .findAll { !((DomElement) it).getAttribute("class").split(" ").contains("hidden") }
             .collect { ((DomElement) it).id }
     }
 
-    private HtmlPage open(List<String> builds, String text = "") {
+    private HtmlPage open(List<String> builds, String text = "", List<String> samples = SAMPLES) {
         def html = """<!DOCTYPE html><html><head><title>Guide</title><style>.hidden { display: none; }</style></head><body>
             <div id="text">${text}</div>
-            <div>${SAMPLES.collect { sample(it) }.join()}</div>
+            <div>${samples.collect { sample(it) }.join()}</div>
             <div>${builds.collect { sample(it) }.join()}</div>
             <script>var hljs = { highlightBlock: function () {} };</script>
             <script>${script()}</script></body></html>"""

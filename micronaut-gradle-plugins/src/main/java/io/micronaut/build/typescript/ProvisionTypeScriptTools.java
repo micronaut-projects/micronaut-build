@@ -256,6 +256,10 @@ public abstract class ProvisionTypeScriptTools extends DefaultTask {
                 if (attempt < ATTEMPTS) {
                     pause(attempt);
                 }
+            } catch (GradleException e) {
+                // a redirect to an address that is refused
+                Files.deleteIfExists(partial);
+                throw e;
             }
         }
         if (failure != null) {

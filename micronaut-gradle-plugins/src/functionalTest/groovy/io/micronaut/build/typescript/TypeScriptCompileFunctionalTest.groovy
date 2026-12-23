@@ -98,7 +98,7 @@ class TypeScriptCompileFunctionalTest extends AbstractFunctionalTest {
         """
 
         when:
-        run 'testClasses', 'packageNpmModules', '-Pmicronaut.typescript.provision'
+        run 'testClasses', 'packageNpmModules', '-Pmicronaut.typescript.provision', '--configuration-cache'
 
         then:
         compiled("main")["--node-modules"] == path("build/typescript-tools/node_modules")

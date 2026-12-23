@@ -48,6 +48,7 @@ import org.gradle.api.tasks.testing.Test;
 import org.gradle.jvm.toolchain.JavaLauncher;
 import org.gradle.jvm.toolchain.JavaToolchainService;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
@@ -276,20 +277,23 @@ public class MicronautTypeScriptPlugin implements Plugin<Project> {
      * Puts the npm packages of the tests on the class path of the tests, where the TypeScript run time finds them.
      */
     private static void configureNpmModules(Project project, MicronautTypeScriptExtension extension, Configuration compilerClasspath) {
+        // the two alone, since the configuration cache keeps what the condition of a task refers to
+        var nodeModules = extension.getNodeModules();
+        var npmModules = extension.getNpmModules();
         var modules = project.getTasks().register(PACKAGE_NPM_MODULES_TASK_NAME, PackageNpmModules.class, task -> {
             task.setDescription("Writes the modules of the npm packages of the tests where the TypeScript run time finds them.");
             configureTool(project, extension, compilerClasspath, task);
             task.onlyIf("npm packages are named and installed (-P" + PROVISION_PROPERTY + ")",
-                unused -> packagesAreNamed(extension));
+                unused -> packagesAreNamed(nodeModules, npmModules));
             task.getPackages().convention(extension.getNpmModules());
             task.getDestinationDir().convention(project.getLayout().getBuildDirectory().dir("npm-modules"));
         });
         project.getDependencies().add(JavaPlugin.TEST_RUNTIME_ONLY_CONFIGURATION_NAME,
-            outputWhere(project, modules, PackageNpmModules::getDestinationDir, () -> packagesAreNamed(extension)));
+            outputWhere(project, modules, PackageNpmModules::getDestinationDir, () -> packagesAreNamed(nodeModules, npmModules)));
     }
 
-    private static boolean packagesAreNamed(MicronautTypeScriptExtension extension) {
-        return extension.getNodeModules().isPresent() && !extension.getNpmModules().get().isEmpty();
+    private static boolean packagesAreNamed(Provider<?> nodeModules, Provider<? extends Collection<?>> npmModules) {
+        return nodeModules.isPresent() && !npmModules.get().isEmpty();
     }
 
     /**

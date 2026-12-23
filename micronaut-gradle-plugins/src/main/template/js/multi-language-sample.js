@@ -7,6 +7,7 @@ var BUILD_NPM = "npm";
 var LANG_JAVA = "java";
 var LANG_GROOVY = "groovy";
 var LANG_KOTLIN = "kotlin";
+var LANG_SCALA = "scala";
 var LANG_PYTHON = "python";
 var LANG_TYPESCRIPT = "typescript";
 var CONFIG_YAML = "yaml";
@@ -18,7 +19,7 @@ var CONFIG_GROOVY = "groovy-config";
 var MICRONAUT_SUPPORTED_BUILDS = [BUILD_GRADLE, BUILD_GRADLE_GROOVY, BUILD_GRADLE_KOTLIN, BUILD_MAVEN, BUILD_PYRONAUT, BUILD_NPM];
 // JVM builds: selecting one of them while the preferred language has a build of its own switches the language back to Java
 var MICRONAUT_JVM_BUILDS = [BUILD_GRADLE, BUILD_GRADLE_GROOVY, BUILD_GRADLE_KOTLIN, BUILD_MAVEN];
-var MICRONAUT_SUPPORTED_LANGS = [LANG_JAVA, LANG_GROOVY, LANG_KOTLIN, LANG_PYTHON, LANG_TYPESCRIPT];
+var MICRONAUT_SUPPORTED_LANGS = [LANG_JAVA, LANG_GROOVY, LANG_KOTLIN, LANG_SCALA, LANG_PYTHON, LANG_TYPESCRIPT];
 var MICRONAUT_SUPPORTED_CONFIG_LANGS = [CONFIG_YAML, CONFIG_TOML, CONFIG_HOCON, CONFIG_PROPERTIES, CONFIG_GROOVY, CONFIG_JSON];
 var DEFAULT_SUPPORTED_LANG = LANG_JAVA;
 var DEFAULT_BUILD = BUILD_GRADLE;
@@ -227,6 +228,13 @@ function postProcessCodeBlocks() {
         var selectable = [].slice.call(document.querySelectorAll(".multi-language-selector .language-option")).map(function (optionEl) {
             return optionEl.getAttribute("data-lang");
         });
+        // The language chosen in another guide may be one this page has no sample of: the samples then show their
+        // first language, and the text goes with them.
+        if (selectable.indexOf(languageId) === -1) {
+            languageId = selectable.filter(function (lang) {
+                return MICRONAUT_SUPPORTED_LANGS.indexOf(lang) > -1;
+            })[0] || languageId;
+        }
         [].slice.call(document.querySelectorAll("[class*='lang-']")).forEach(function (el) {
             var languages = MICRONAUT_SUPPORTED_LANGS.filter(function (lang) {
                 return el.classList.contains("lang-" + lang);
