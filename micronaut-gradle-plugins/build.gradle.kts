@@ -60,6 +60,11 @@ dependencies {
 
 }
 
+tasks.named<Test>("test") {
+    // the tests run the scripts of the guide
+    inputs.dir("src/main/template").withPropertyName("template").withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
 val docFilesJar = tasks.register<Jar>("docFilesJar") {
     description = "Package up files used for generating documentation."
     archiveVersion = null
