@@ -48,8 +48,8 @@ class DocPublisher {
      * such as {@code [.lang-python]} carry it. A block marked for several languages is shown when the target is one
      * of them: the rule that shows the target comes after those that hide the other languages, and overrides them.
      *
-     * <p>The guide of every language has no such rules: its language selector hides text with the {@code hidden}
-     * class, which a rule that shows a language would override.</p>
+     * <p>The guide of every language has no such rules: its language selector hides the text of the languages
+     * that are not selected with the {@code hidden} class, which a rule that shows a language would override.</p>
      *
      * @param language The language the guide is written for, or none for the guide of every language
      * @return The rules, separated by spaces

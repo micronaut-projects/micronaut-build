@@ -54,6 +54,8 @@ dependencies {
     }
 
     testImplementation(libs.typesafe.config)
+    // runs the script of the guides in a page
+    testImplementation(libs.htmlunit)
     testRuntimeOnly(gradleApi())
 
 }
@@ -88,6 +90,7 @@ micronautBuildPlugin {
     versionsMap.put("micronaut_build", version.toString())
     versionsMap.put("micronaut_docs", libs.versions.micronaut.docs)
     versionsMap.put("micronaut_logging", libs.versions.micronaut.logging)
+    versionsMap.put("micronaut_serde", libs.versions.micronaut.serde)
     versionsMap.put("micronaut_test", libs.versions.micronaut.test)
     versionsMap.put("graalvm_native_build_tools", libs.versions.graalvm.native.build.tools)
     versionsMap.put("groovy", libs.versions.groovy)
@@ -119,6 +122,7 @@ micronautBuildPlugin {
     definePlugin("quality-checks", "io.micronaut.build.MicronautQualityChecksParticipantPlugin")
     definePlugin("quality-reporting", "io.micronaut.build.MicronautQualityReportingAggregatorPlugin")
     definePlugin("scala", "io.micronaut.build.scala.MicronautScalaPlugin")
+    definePlugin("typescript", "io.micronaut.build.typescript.MicronautTypeScriptPlugin")
     definePlugin("version-catalog-updates", "io.micronaut.build.catalogs.MicronautVersionCatalogUpdatePlugin")
 
     // Settings plugins

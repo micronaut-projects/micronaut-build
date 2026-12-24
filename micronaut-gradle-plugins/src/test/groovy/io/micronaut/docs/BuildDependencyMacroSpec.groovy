@@ -136,4 +136,35 @@ class BuildDependencyMacroSpec extends Specification {
         content.contains('data-lang="gradle">implementation')
         content.contains('data-lang="maven">')
     }
+
+    void "the dependency of an npm project is rendered where the document asks for it"() {
+        when:
+        String content = BuildDependencyMacro.contentForTargetAndAttributes("micronaut-validation-processor", ["text": 'scope="annotationProcessor",version="1.2.3"'], true)
+
+        then:
+        content.contains('<code class="language-json hljs" data-lang="npm">{')
+        content.contains('"build": [\n        <span class="hljs-string">"io.micronaut:micronaut-validation-processor:1.2.3"</span>\n      ]')
+        content.contains('data-lang="pyronaut">')
+
+        and: 'and nowhere else'
+        !BuildDependencyMacro.contentForTargetAndAttributes("micronaut-validation", [:]).contains('data-lang="npm"')
+        !BuildDependencyMacro.contentForTargetAndAttributes("micronaut-validation", ["text": 'npm="false"'], true).contains('data-lang="npm"')
+        BuildDependencyMacro.contentForTargetAndAttributes("micronaut-validation", ["text": 'npmScope="test"'], true).contains('"test": [')
+    }
+
+    void "the document attribute dependency-npm asks for the dependency of an npm project"() {
+        given:
+        def asciidoctor = org.asciidoctor.Asciidoctor.Factory.create()
+        asciidoctor.javaExtensionRegistry().inlineMacro("dependency", BuildDependencyMacro)
+
+        expect:
+        ["true": true, "false": false].every { value, rendered ->
+            def options = org.asciidoctor.Options.builder()
+                    .attributes(org.asciidoctor.Attributes.builder().attribute("dependency-npm", value).build()).build()
+            asciidoctor.convert("dependency:micronaut-validation[]", options).contains('data-lang="npm"') == rendered
+        }
+
+        cleanup:
+        asciidoctor.shutdown()
+    }
 }

@@ -102,6 +102,10 @@ settings list for that project. Keep `pluginManagement.repositories` for plugin 
       opting in, or configure `.github/**` in the SonarQube UI.
 * `io.micronaut.build.internal.scala`
     * Compiles Scala 3 sources with the Micronaut Scala compiler plugin. See [Scala support](#scala-support).
+* `io.micronaut.build.internal.typescript`
+    * Adds TypeScript support: every source set gets a `src/<sourceSet>/typescript` source directory compiled by a
+      `compile<SourceSet>TypeScript` task (`compileTypeScript` for `main`) into the source set output.
+      See [TypeScript support](#typescript-support).
 * `io.micronaut.build.internal.version-catalog-updates`
     * Configures dependency update checks for projects that use Gradle version catalogs.
 * `io.micronaut.build.shared.settings`
@@ -264,7 +268,79 @@ tasks.withType(PublishGuideTask).configureEach {
 }
 ```
 
-TypeScript snippets are not highlighted yet: the bundled highlight.js has no grammar for the language.
+### Text for some languages
+
+A block with a role such as `[.lang-typescript]` is shown only to the readers of that language, and one with
+`[.lang-java.lang-kotlin.lang-groovy]` to those of the three:
+
+```asciidoc
+[.lang-typescript]
+An interface of TypeScript that has only methods is a bean type.
+```
+
+In the guide of all languages it follows the language that is selected in the samples, and it is always shown where no
+sample of the page has any of its languages. The guides of one language, such as `publishGuideTypescript`, show the
+blocks of their language.
+
+### TypeScript support
+
+The `io.micronaut.build.internal.typescript` plugin compiles those sources with the TypeScript compiler of Micronaut
+core (`io.micronaut:micronaut-inject-typescript`, since 5.4.0) and runs their tests. It is typically applied to a
+`test-suite-typescript` project:
+
+```groovy
+plugins {
+    id("io.micronaut.build.internal.convention-test-library")
+    id("io.micronaut.build.internal.typescript")
+}
+
+dependencies {
+    // the annotation processors of the TypeScript sources
+    typescriptCompiler(projects.micronautValidationProcessor)
+
+    testImplementation("io.micronaut:micronaut-context-typescript")
+    // runs the test files written against Vitest, *.test.ts
+    testImplementation("io.micronaut:micronaut-context-typescript-vitest")
+}
+```
+
+Every source set has its TypeScript sources in `src/<sourceSet>/typescript`. A `compile<SourceSet>TypeScript` task
+(`compileTypeScript` for `main`) compiles them into the source set output, after the Java classes of the source set,
+which they may use. The compiler and the JSON mapper it needs are added to the `typescriptCompiler` configuration with
+the `micronaut` and `micronaut-serde` versions of the version catalog. The versions can be changed, or set to an empty
+string to declare them manually.
+
+The compiler of Micronaut drives the native TypeScript compiler, an npm package. The `micronaut.typescript.provision`
+Gradle property has the build install it with the npm packages of the tests, without Node.js or npm:
+
+```
+./gradlew typescriptCheck -Pmicronaut.typescript.provision
+```
+
+What is installed is what a `package-lock.json` pins by hash, by default the one the compiler of Micronaut carries, so
+that both compilers match. A project whose tests need more npm packages names a lock of its own. Without the property
+the TypeScript sources are not compiled and the tests of the project are skipped, so that a regular build downloads
+nothing; `micronaut.typescript.tsc` (or the `MICRONAUT_TYPESCRIPT_TSC` environment variable) and
+`micronaut.typescript.node-modules` name a compiler and packages that are installed already.
+
+`typescriptCheck` is a root project task that aggregates the `check` task of every project applying the plugin, and
+fails where no compiler is named or installed. The "TypeScript CI" workflow of the project template runs it.
+
+```groovy
+micronautBuild {
+    typescript {
+        // a lock with more npm packages, which must pin the same native compiler
+        lockFile = rootProject.file(".github/typescript/package-lock.json")
+        // the npm packages the tests import, on their class path with the packages those need
+        npmModules = ["vitest", "react"]
+        // options of the annotation processors
+        compilerArgs.add("-Amicronaut.jsonschema.baseUri=https://example.com/schemas")
+    }
+}
+```
+
+The `dependency:` macro renders the dependency of an npm project, in `package.json`, where the `dependency-npm`
+document attribute is `true` (see the `BuildDependencyMacro` documentation for the `npmScope` and `npm` attributes).
 
 ## Configuration options
 

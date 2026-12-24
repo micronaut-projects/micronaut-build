@@ -75,6 +75,21 @@ import org.asciidoctor.extension.InlineMacroProcessor
  *
  * dependency:micronaut-kotlin-runtime[pyronaut="false"]
  *
+ * With the document attribute dependency-npm set to true, the dependency is also rendered for a TypeScript project,
+ * in the package.json file, with the same scopes:
+ *
+ * {
+ *   "micronaut": {
+ *     "dependencies": {
+ *       "runtime": [
+ *         "io.micronaut:micronaut-spring:1.0.1"
+ *       ]
+ *     }
+ *   }
+ * }
+ *
+ * The npmScope attribute overrides the scope, and npm="false" omits the snippet.
+ *
  */
 class BuildDependencyMacro extends InlineMacroProcessor implements ValueAtAttributes {
     static final String MICRONAUT_GROUPID = "io.micronaut."
@@ -84,6 +99,11 @@ class BuildDependencyMacro extends InlineMacroProcessor implements ValueAtAttrib
     static final String BUILD_GRADLE = 'gradle'
     static final String BUILD_MAVEN = 'maven'
     static final String BUILD_PYRONAUT = 'pyronaut'
+    static final String BUILD_NPM = 'npm'
+    /**
+     * The document attribute that has the dependencies of an npm project rendered as well.
+     */
+    static final String NPM_DOCUMENT_ATTRIBUTE = 'dependency-npm'
     public static final String SCOPE_COMPILE = 'compile'
     public static final String SCOPE_IMPLEMENTATION = 'implementation'
     public static final String PYRONAUT_SCOPE_RUNTIME = 'runtime'
@@ -101,11 +121,12 @@ class BuildDependencyMacro extends InlineMacroProcessor implements ValueAtAttrib
 
     @Override
     PhraseNode process(StructuralNode parent, String target, Map<String, Object> attributes) {
-        String content = contentForTargetAndAttributes(target, attributes)
+        boolean npm = 'true' == parent.document.getAttribute(NPM_DOCUMENT_ATTRIBUTE)
+        String content = contentForTargetAndAttributes(target, attributes, npm)
         return createPhraseNode(parent, "quoted", content, [:], [type: ':pass'])
     }
 
-    static String contentForTargetAndAttributes(String target, Map<String, Object> attributes) {
+    static String contentForTargetAndAttributes(String target, Map<String, Object> attributes, boolean npm = false) {
         String groupId
         String artifactId
         String version
@@ -135,12 +156,20 @@ class BuildDependencyMacro extends InlineMacroProcessor implements ValueAtAttrib
             String pyronautScope = valueAtAttributes('pyronautScope', attributes) ?: toPyronautScope(attributes)
             content += pyronautDependency(BUILD_PYRONAUT, groupId, artifactId, version, classifier, pyronautScope, MULTILANGUAGECSSCLASS, title)
         }
+        if (npm && isEnabled(BUILD_NPM, attributes)) {
+            String npmScope = valueAtAttributes('npmScope', attributes) ?: toPyronautScope(attributes)
+            content += npmDependency(BUILD_NPM, groupId, artifactId, version, classifier, npmScope, MULTILANGUAGECSSCLASS, title)
+        }
         content
     }
 
     static boolean isPyronautEnabled(Map<String, Object> attributes) {
-        String pyronaut = valueAtAttributes('pyronaut', attributes)
-        pyronaut == null || !'false'.equalsIgnoreCase(pyronaut.trim())
+        isEnabled(BUILD_PYRONAUT, attributes)
+    }
+
+    private static boolean isEnabled(String build, Map<String, Object> attributes) {
+        String value = valueAtAttributes(build, attributes)
+        value == null || !'false'.equalsIgnoreCase(value.trim())
     }
 
     /**
@@ -245,16 +274,7 @@ class BuildDependencyMacro extends InlineMacroProcessor implements ValueAtAttrib
                                      String scope,
                                      String multilanguageCssClass,
                                      String title) {
-        String coordinates = "${groupId}:${artifactId}"
-        if (version || classifier) {
-            coordinates += ":"
-        }
-        if (version) {
-            coordinates += version
-        }
-        if (classifier) {
-            coordinates += ":${classifier}"
-        }
+        String coordinates = coordinates(groupId, artifactId, version, classifier)
         String html = """\
 <div class=\"listingblock ${multilanguageCssClass}\">
 <div class=\"title\">$title</div>
@@ -267,6 +287,47 @@ ${scope} = [
 </div>
 """
         html
+    }
+
+    static String npmDependency(String build,
+                                String groupId,
+                                String artifactId,
+                                String version,
+                                String classifier,
+                                String scope,
+                                String multilanguageCssClass,
+                                String title) {
+        String coordinates = coordinates(groupId, artifactId, version, classifier)
+        """\
+<div class=\"listingblock ${multilanguageCssClass}\">
+<div class=\"title\">$title</div>
+<div class=\"content\">
+<pre class=\"highlightjs highlight\"><code class=\"language-json hljs\" data-lang=\"${build}\">{
+  "micronaut": {
+    "dependencies": {
+      "${scope}": [
+        <span class=\"hljs-string\">\"${coordinates}\"</span>
+      ]
+    }
+  }
+}</code></pre>
+</div>
+</div>
+"""
+    }
+
+    private static String coordinates(String groupId, String artifactId, String version, String classifier) {
+        String coordinates = "${groupId}:${artifactId}"
+        if (version || classifier) {
+            coordinates += ":"
+        }
+        if (version) {
+            coordinates += version
+        }
+        if (classifier) {
+            coordinates += ":${classifier}"
+        }
+        coordinates
     }
 
     static String mavenDependency(String build,
