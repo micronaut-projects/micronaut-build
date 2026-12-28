@@ -400,7 +400,84 @@ class PluginDefaultsFunctionalTest extends AbstractFunctionalTest {
         run 'resolveDependencies'
     }
 
-    void "project repositories replace the shared defaults"() {
+    void "additional repositories extend the shared defaults for all projects and retain content filters"() {
+        given:
+        gradlePropertiesFile << 'mavenCentralMirrorUrl=mirror-repo\n'
+        writeMavenLibrary('mirror-repo', 'shared-library')
+        writeMavenLibrary('private-repo', 'private-library')
+        writeMavenLibrary('private-repo', 'excluded-library')
+        settingsFile << '''
+            plugins {
+                id 'io.micronaut.build.shared.settings'
+            }
+            rootProject.name = 'additional-repositories'
+            include 'one', 'two'
+            dependencyResolutionManagement.repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+            micronautBuild {
+                additionalRepositories {
+                    maven {
+                        url = uri('private-repo')
+                        content { includeModule('com.example', 'private-library') }
+                    }
+                }
+            }
+            gradle.settingsEvaluated {
+                def repositories = dependencyResolutionManagement.repositories
+                assert repositories*.url == [
+                    uri('mirror-repo'), uri('https://repo.maven.apache.org/maven2/'), uri('private-repo')
+                ]
+                repositories[1].url = uri('empty-central')
+            }
+        '''
+        ['one', 'two'].each { name ->
+            file("${name}/build.gradle") << '''
+                plugins { id 'java' }
+                assert repositories.empty
+                dependencies {
+                    implementation 'com.example:shared-library:1.0'
+                    implementation 'com.example:private-library:1.0'
+                    implementation 'com.example:excluded-library:1.0'
+                }
+                def libraries = configurations.runtimeClasspath.incoming.artifactView { lenient = true }.files
+                tasks.register('resolveDependencies') {
+                    inputs.files(libraries)
+                    doLast {
+                        assert libraries.files*.name.sort() == ['private-library-1.0.jar', 'shared-library-1.0.jar']
+                    }
+                }
+            '''
+        }
+
+        when:
+        run 'resolveDependencies', '--offline'
+
+        then:
+        tasks {
+            succeeded ':one:resolveDependencies', ':two:resolveDependencies'
+        }
+        !result.output.contains('micronautBuild.additionalRepositories')
+    }
+
+    void "additional repositories append to an explicit settings list in declaration order"() {
+        given:
+        settingsFile << '''
+            plugins {
+                id 'io.micronaut.build.shared.settings'
+            }
+            rootProject.name = 'explicit-repositories'
+            micronautBuild.additionalRepositories { maven { url = uri('first') } }
+            dependencyResolutionManagement.repositories.maven { url = uri('custom') }
+            micronautBuild.additionalRepositories { maven { url = uri('second') } }
+            gradle.settingsEvaluated {
+                assert dependencyResolutionManagement.repositories*.url == [uri('custom'), uri('first'), uri('second')]
+            }
+        '''
+
+        expect:
+        run 'help'
+    }
+
+    void "project repositories replace the shared defaults and warn once per project"() {
         given:
         gradlePropertiesFile << "mavenCentralMirrorUrl=mirror-repo\n"
         writeMavenLibrary('private-repo', 'private-library')
@@ -439,8 +516,12 @@ class PluginDefaultsFunctionalTest extends AbstractFunctionalTest {
             }
         """
 
-        expect:
+        when:
         run 'resolveDependencies'
+
+        then:
+        result.output.count("Project ':' declares dependency repositories") == 1
+        outputContains 'micronautBuild.additionalRepositories { ... } in settings.gradle(.kts)'
     }
 
     private void writeMavenLibrary(String repository, String artifactId) {

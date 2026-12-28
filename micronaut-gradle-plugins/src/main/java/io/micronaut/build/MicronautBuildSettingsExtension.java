@@ -23,8 +23,11 @@ import io.micronaut.build.utils.DefaultVersions;
 import io.micronaut.build.utils.IncludedBuildSupport;
 import me.champeau.gradle.igp.GitIncludeExtension;
 import org.apache.commons.lang3.StringUtils;
+import org.gradle.api.Action;
+import org.gradle.api.artifacts.dsl.RepositoryHandler;
 import org.gradle.api.artifacts.repositories.ArtifactRepository;
 import org.gradle.api.initialization.Settings;
+import org.gradle.api.initialization.resolve.DependencyResolutionManagement;
 import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.provider.Provider;
@@ -256,7 +259,7 @@ public abstract class MicronautBuildSettingsExtension {
      * then the derived catalog name will be "mnAws".
      */
     public void importMicronautCatalogFromGAV(String gavCoordinates) {
-        settings.dependencyResolutionManagement(mgmt -> {
+        withDependencyRepositories(mgmt -> {
             List<String> parts = Arrays.asList(gavCoordinates.split(":"));
             String groupId = parts.get(0);
             String artifactId = parts.get(1);
@@ -275,7 +278,6 @@ public abstract class MicronautBuildSettingsExtension {
                     .map(StringUtils::capitalize)
                     .collect(Collectors.joining());
                 mgmt.getVersionCatalogs().create(name, catalog -> catalog.from(gavCoordinates));
-                configureDependencyRepositories();
             } else {
                 throw new IllegalStateException("Invalid version catalog GAV coordinates: " + gavCoordinates + ". Expected format: group:artifact:version");
             }
@@ -295,7 +297,7 @@ public abstract class MicronautBuildSettingsExtension {
      * then the derived catalog name will be "mnAws".
      */
     public void importMicronautCatalog(String alias) {
-        settings.dependencyResolutionManagement(mgmt -> {
+        withDependencyRepositories(mgmt -> {
             String gavCoordinates = versionCatalogTomlModel.getLibrariesTable()
                 .stream()
                 .filter(lib -> lib.getAlias().equals(alias))
@@ -331,7 +333,6 @@ public abstract class MicronautBuildSettingsExtension {
                     .map(StringUtils::capitalize)
                     .collect(Collectors.joining());
                 mgmt.getVersionCatalogs().create(name, catalog -> catalog.from(gavCoordinates));
-                configureDependencyRepositories();
             } else {
                 throw new IllegalStateException("Invalid version catalog GAV coordinates: " + gavCoordinates + ". Expected format: group:artifact:version");
             }
@@ -339,16 +340,30 @@ public abstract class MicronautBuildSettingsExtension {
     }
 
     /**
+     * Appends dependency repositories after the shared defaults or an explicit settings repository list.
+     *
+     * @param action configures additional repositories for all projects using settings repositories
+     */
+    public void additionalRepositories(Action<? super RepositoryHandler> action) {
+        settings.getGradle().settingsEvaluated(evaluated ->
+            evaluated.getDependencyResolutionManagement().repositories(action));
+    }
+
+    /**
      * Convenience method for adding the snapshot repository globally.
      */
     public void addSnapshotRepository() {
-        var repositories = settings.getDependencyResolutionManagement().getRepositories();
-        snapshotRepositories.add(repositories.maven(repo -> repo.setUrl("https://central.sonatype.com/repository/maven-snapshots/")));
-        configureDependencyRepositories();
+        withDependencyRepositories(mgmt -> snapshotRepositories.add(mgmt.getRepositories().maven(repo ->
+            repo.setUrl("https://central.sonatype.com/repository/maven-snapshots/"))));
     }
 
     boolean isSnapshotRepository(ArtifactRepository repository) {
         return snapshotRepositories.contains(repository);
+    }
+
+    // Standalone settings plugins only need the shared defaults when a build opts into dependency resolution.
+    private void withDependencyRepositories(Action<DependencyResolutionManagement> action) {
+        settings.dependencyResolutionManagement(action);
     }
 
     void configureDependencyRepositories() {
