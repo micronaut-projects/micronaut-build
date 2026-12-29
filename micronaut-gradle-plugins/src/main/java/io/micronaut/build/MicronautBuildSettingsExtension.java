@@ -363,6 +363,7 @@ public abstract class MicronautBuildSettingsExtension {
 
     // Standalone settings plugins only need the shared defaults when a build opts into dependency resolution.
     private void withDependencyRepositories(Action<DependencyResolutionManagement> action) {
+        configureDependencyRepositories();
         settings.dependencyResolutionManagement(action);
     }
 

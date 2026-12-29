@@ -58,6 +58,7 @@ public class MicronautBuildSettingsPlugin implements Plugin<Settings> {
                     repository.setUrl(mirrorUrl);
                 });
             }
+            repositories.gradlePluginPortal();
             repositories.mavenCentral();
         });
         settings.getGradle().beforeProject(project -> {
@@ -67,7 +68,7 @@ public class MicronautBuildSettingsPlugin implements Plugin<Settings> {
                 new SharedRepositories(mode, List.copyOf(management.getRepositories()))
             );
             var warned = new AtomicBoolean();
-            project.getRepositories().configureEach(repository -> {
+            project.getRepositories().configureEach(ignored -> {
                 if (warned.compareAndSet(false, true)) {
                     project.getLogger().warn(
                         "Project '{}' declares dependency repositories. {} "
