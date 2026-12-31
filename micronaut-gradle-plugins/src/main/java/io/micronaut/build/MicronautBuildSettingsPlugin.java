@@ -26,6 +26,7 @@ import org.gradle.api.logging.Logging;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Declares the Micronaut Build Settings extension.
@@ -59,10 +60,24 @@ public class MicronautBuildSettingsPlugin implements Plugin<Settings> {
             }
             repositories.mavenCentral();
         });
-        settings.getGradle().beforeProject(project -> project.getExtensions().add(
-            "micronautDependencyRepositories",
-            new SharedRepositories(management.getRepositoriesMode().get(), List.copyOf(management.getRepositories()))
-        ));
+        settings.getGradle().beforeProject(project -> {
+            var mode = management.getRepositoriesMode().get();
+            project.getExtensions().add(
+                "micronautDependencyRepositories",
+                new SharedRepositories(mode, List.copyOf(management.getRepositories()))
+            );
+            var warned = new AtomicBoolean();
+            project.getRepositories().configureEach(ignored -> {
+                if (warned.compareAndSet(false, true)) {
+                    project.getLogger().warn(
+                        "Project '{}' declares dependency repositories. {} "
+                            + "Move custom repositories to micronautBuild.additionalRepositories { ... } in settings.gradle(.kts).",
+                        project.getPath(), mode == RepositoriesMode.PREFER_PROJECT
+                            ? "These replace the settings repositories for this project."
+                            : "The build uses settings repositories.");
+                }
+            });
+        });
     }
 
     /**

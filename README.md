@@ -38,12 +38,31 @@ The binary compatibility check looks up the previous release in the same mirror,
 and in Maven Central if the mirror lacks the module or the preceding patch
 release. To use another repository, set `baseRepository` on the `findBaseline` task.
 
-Micronaut builds should use the shared defaults and keep any custom dependency
-repositories under `dependencyResolutionManagement.repositories` in
-`settings.gradle(.kts)`. A custom list replaces the defaults, so include
-`mavenCentral()` to keep Maven Central dependencies available. With Gradle's
-default `PREFER_PROJECT` mode, a subproject's repository declarations replace the
-settings list for that project. Keep `pluginManagement.repositories` for plugin downloads.
+To keep the shared defaults, move custom dependency repositories from
+`build.gradle(.kts)` to `micronautBuild.additionalRepositories` in `settings.gradle(.kts)`.
+This `settings.gradle` example limits the additional repository to the `com.example` group.
+
+```groovy
+micronautBuild {
+    additionalRepositories {
+        maven {
+            url = uri('https://repo.example.com/releases')
+            content { includeGroup('com.example') }
+        }
+    }
+}
+```
+
+Gradle searches these repositories after the mirror and Maven Central.
+They apply to all projects using settings repositories. Use content filters
+to limit which dependencies Gradle looks up in each repository.
+
+An explicit `dependencyResolutionManagement.repositories` list replaces the
+defaults. Additional repositories are appended to that list. With Gradle's
+default `PREFER_PROJECT` mode, even one project repository replaces the entire
+settings list for that project. The plugin logs a migration warning and leaves
+Gradle's resolution behavior unchanged. Keep `pluginManagement.repositories`
+for plugin downloads.
 
 ## Available plugins
 
