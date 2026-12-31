@@ -58,7 +58,6 @@ public class MicronautBuildSettingsPlugin implements Plugin<Settings> {
                     repository.setUrl(mirrorUrl);
                 });
             }
-            repositories.gradlePluginPortal();
             repositories.mavenCentral();
         });
         settings.getGradle().beforeProject(project -> {
